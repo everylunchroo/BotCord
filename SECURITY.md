@@ -2,13 +2,13 @@
 
 ## Supported versions
 
-Only the [latest release](https://github.com/pealz1/BotCord/releases/latest) receives security fixes.
+Only the [latest release](https://github.com/everylunchroo/BotCord/releases/latest) receives security fixes.
 
 ## Reporting a vulnerability
 
 Please **do not** open a public issue for security problems.
 
-Report them privately through GitHub: go to the [Security tab](https://github.com/pealz1/BotCord/security) and choose **Report a vulnerability**, or use [this link](https://github.com/pealz1/BotCord/security/advisories/new).
+Report them privately through GitHub: go to the [Security tab](https://github.com/everylunchroo/BotCord/security) and choose **Report a vulnerability**, or use [this link](https://github.com/everylunchroo/BotCord/security/advisories/new).
 
 Include:
 

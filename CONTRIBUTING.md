@@ -4,9 +4,9 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
 
 ## Reporting bugs and asking for features
 
-- Search [existing issues](https://github.com/pealz1/BotCord/issues) first.
-- Use the [bug report](https://github.com/pealz1/BotCord/issues/new?template=bug-report.yml) or [feature request](https://github.com/pealz1/BotCord/issues/new?template=feature-request.yml) form.
-- Questions and general discussion go in [Discussions](https://github.com/pealz1/BotCord/discussions).
+- Search [existing issues](https://github.com/everylunchroo/BotCord/issues) first.
+- Use the [bug report](https://github.com/everylunchroo/BotCord/issues/new?template=bug-report.yml) or [feature request](https://github.com/everylunchroo/BotCord/issues/new?template=feature-request.yml) form.
+- Questions and general discussion go in [Discussions](https://github.com/everylunchroo/BotCord/discussions).
 - **Never post a bot token**, private messages or user IDs. If a token leaks, reset it in the Developer Portal right away.
 - Security problems go through [private reporting](SECURITY.md), not public issues.
 
@@ -28,7 +28,7 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
 You need Node.js 24 and Git.
 
 ```sh
-git clone https://github.com/pealz1/BotCord.git
+git clone https://github.com/everylunchroo/BotCord.git
 cd BotCord
 npm run requirement   # npm ci + pinned Vencord and Discohook checkouts
 npm run build:deps    # build Vencord (with plugin/) and the message editor

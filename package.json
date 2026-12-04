@@ -13,13 +13,13 @@
       "url": "https://github.com/aiko-chan-ai"
     }
   ],
-  "homepage": "https://github.com/pealz1/BotCord#readme",
+  "homepage": "https://github.com/everylunchroo/BotCord#readme",
   "bugs": {
-    "url": "https://github.com/pealz1/BotCord/issues"
+    "url": "https://github.com/everylunchroo/BotCord/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/pealz1/BotCord.git"
+    "url": "git+https://github.com/everylunchroo/BotCord.git"
   },
   "license": "GPL-3.0",
   "main": "build/index.js",

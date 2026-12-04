@@ -1029,7 +1029,7 @@ export default definePlugin({
             replacement: [
                 {
                     match: '"support.discord.com"',
-                    replace: '"github.com/pealz1/BotCord/discussions#"',
+                    replace: '"github.com/everylunchroo/BotCord/discussions#"',
                 },
             ],
         },

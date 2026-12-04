@@ -24,7 +24,7 @@ BotDeck is now **BotCord**, with a new logo. It is the same app: the app ID and 
 
 ### Changed
 
-- New name and logo. The repository moved to [pealz1/BotCord](https://github.com/pealz1/BotCord); old links redirect.
+- New name and logo. The repository moved to [everylunchroo/BotCord](https://github.com/everylunchroo/BotCord); old links redirect.
 - On first launch, BotCord moves BotDeck's settings and saved logins into its own data folder, so you stay logged in. If BotDeck is still running, BotCord starts with fresh settings instead.
 - Startup messages and Settings descriptions say "BotCord" instead of "DBC".
 

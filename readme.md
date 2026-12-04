@@ -6,9 +6,9 @@
 
 Log in to Discord with a bot token and use the bot like a normal account.
 
-[![release](https://img.shields.io/github/v/release/pealz1/BotCord?style=flat-square)](https://github.com/pealz1/BotCord/releases/latest)
-[![downloads](https://img.shields.io/github/downloads/pealz1/BotCord/total?style=flat-square)](https://github.com/pealz1/BotCord/releases)
-[![license](https://img.shields.io/github/license/pealz1/BotCord?style=flat-square)](LICENSE)
+[![release](https://img.shields.io/github/v/release/everylunchroo/BotCord?style=flat-square)](https://github.com/everylunchroo/BotCord/releases/latest)
+[![downloads](https://img.shields.io/github/downloads/everylunchroo/BotCord/total?style=flat-square)](https://github.com/everylunchroo/BotCord/releases)
+[![license](https://img.shields.io/github/license/everylunchroo/BotCord?style=flat-square)](LICENSE)
 
 </div>
 
@@ -25,12 +25,12 @@ It's a fork of [DiscordBotClient](https://github.com/aiko-chan-ai/DiscordBotClie
 
 | | |
 | --- | --- |
-| Windows 10/11 | [BotCord-win-x64.exe](https://github.com/pealz1/BotCord/releases/latest/download/BotCord-win-x64.exe) |
-| macOS (Apple silicon) | [BotCord-mac-arm64.dmg](https://github.com/pealz1/BotCord/releases/latest/download/BotCord-mac-arm64.dmg) |
-| macOS (Intel) | [BotCord-mac-x64.dmg](https://github.com/pealz1/BotCord/releases/latest/download/BotCord-mac-x64.dmg) |
-| Linux | [BotCord-linux-x86_64.AppImage](https://github.com/pealz1/BotCord/releases/latest/download/BotCord-linux-x86_64.AppImage) |
+| Windows 10/11 | [BotCord-win-x64.exe](https://github.com/everylunchroo/BotCord/releases/latest/download/BotCord-win-x64.exe) |
+| macOS (Apple silicon) | [BotCord-mac-arm64.dmg](https://github.com/everylunchroo/BotCord/releases/latest/download/BotCord-mac-arm64.dmg) |
+| macOS (Intel) | [BotCord-mac-x64.dmg](https://github.com/everylunchroo/BotCord/releases/latest/download/BotCord-mac-x64.dmg) |
+| Linux | [BotCord-linux-x86_64.AppImage](https://github.com/everylunchroo/BotCord/releases/latest/download/BotCord-linux-x86_64.AppImage) |
 
-Windows and Linux update themselves. On a Mac, get new versions from [Releases](https://github.com/pealz1/BotCord/releases/latest).
+Windows and Linux update themselves. On a Mac, get new versions from [Releases](https://github.com/everylunchroo/BotCord/releases/latest).
 
 The builds aren't code-signed, so you'll get a warning the first time. On Windows, click **More info** and then **Run anyway**. On macOS, if it says the app is damaged, move it to Applications and run `xattr -cr /Applications/BotCord.app`. On Linux, `chmod +x` the AppImage.
 
@@ -69,9 +69,9 @@ Under the hood it's Vencord with a plugin that patches the client for bot accoun
 
 **The bot can't DM someone.** Discord blocks it when the person has turned off DMs from server members, or shares no server with the bot (error 50007).
 
-**It's stuck on a gray screen.** That's nearly always a network problem. Try a VPN, or switch DNS over HTTPS to another provider in Settings. If that doesn't fix it, [open an issue](https://github.com/pealz1/BotCord/issues/new/choose) and attach the log from `%APPDATA%\BotCord\logs` (Windows), `~/Library/Logs/BotCord` (macOS) or `~/.config/BotCord/logs` (Linux), with your token removed.
+**It's stuck on a gray screen.** That's nearly always a network problem. Try a VPN, or switch DNS over HTTPS to another provider in Settings. If that doesn't fix it, [open an issue](https://github.com/everylunchroo/BotCord/issues/new/choose) and attach the log from `%APPDATA%\BotCord\logs` (Windows), `~/Library/Logs/BotCord` (macOS) or `~/.config/BotCord/logs` (Linux), with your token removed.
 
-**My antivirus flags it.** Unsigned Electron apps sometimes trip false positives. The releases are built by [GitHub Actions](https://github.com/pealz1/BotCord/actions/workflows/build.yml) straight from this repo, or you can build it yourself.
+**My antivirus flags it.** Unsigned Electron apps sometimes trip false positives. The releases are built by [GitHub Actions](https://github.com/everylunchroo/BotCord/actions/workflows/build.yml) straight from this repo, or you can build it yourself.
 
 **Is this a selfbot?** No. Selfbots automate user accounts, which Discord bans. This is the opposite: you drive a bot account by hand.
 
@@ -82,7 +82,7 @@ Zoom with `Ctrl` + `=`, `Ctrl` + `-` and `Ctrl` + `0` (`Cmd` on a Mac).
 You need Node.js 24 and Git.
 
 ```sh
-git clone https://github.com/pealz1/BotCord.git
+git clone https://github.com/everylunchroo/BotCord.git
 cd BotCord
 npm run requirement   # dependencies, plus the pinned Vencord and Discohook checkouts
 npm run build         # the installer ends up in dist/
@@ -90,7 +90,7 @@ npm run build         # the installer ends up in dist/
 
 To run it from source, use `npm run build:deps && npm run build:ts`, then `npm start`. [CONTRIBUTING.md](CONTRIBUTING.md) covers the project layout, tests and releases.
 
-Bugs and ideas go in [Issues](https://github.com/pealz1/BotCord/issues/new/choose) or [Discussions](https://github.com/pealz1/BotCord/discussions). Report security problems privately, as described in [SECURITY.md](SECURITY.md).
+Bugs and ideas go in [Issues](https://github.com/everylunchroo/BotCord/issues/new/choose) or [Discussions](https://github.com/everylunchroo/BotCord/discussions). Report security problems privately, as described in [SECURITY.md](SECURITY.md).
 
 ## Credits
 
@@ -98,7 +98,7 @@ Most of this code is [aiko-chan-ai](https://github.com/aiko-chan-ai)'s work, fro
 - [ChrisEric](https://github.com/CE1CECL), for the local proxy approach;
 - [SamuelScheit](https://github.com/SamuelScheit), whose [discord-bot-client](https://github.com/SamuelScheit/discord-bot-client) started the idea;
 - the [Vencord](https://github.com/Vendicated/Vencord), [Vesktop](https://github.com/Vencord/Vesktop) and [Discohook](https://github.com/discohook/discohook) developers;
-- everyone in the [contributor history](https://github.com/pealz1/BotCord/graphs/contributors).
+- everyone in the [contributor history](https://github.com/everylunchroo/BotCord/graphs/contributors).
 
 BotCord bundles Vencord (GPL-3.0) and aiko-chan-ai's [Discohook fork](https://github.com/aiko-chan-ai/discohook) (AGPL-3.0-or-later), at the revisions pinned in [`scripts/build-dependencies.json`](scripts/build-dependencies.json). Electron and the npm packages keep their own licenses.
 
