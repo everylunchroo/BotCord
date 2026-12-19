@@ -24,8 +24,10 @@ const RETRY_BASE_MS = 1_000;
 // What the CDN answers for an expired or revoked signed URL; the message is fetched again for a fresh one
 const EXPIRED_STATUSES = new Set([403, 404, 410]);
 // The disk or folder is the problem, so every other file would fail the same way
-const FATAL_ERROR = /ENOSPC|EACCES|EPERM|EROFS|Unknown download folder/;
+const FATAL_ERROR = /ENOSPC|EROFS|Unknown download folder/;
 const NETWORK_ERROR = /net::|ECONN|ETIMEDOUT|EPIPE|socket|network|fetch failed|terminated/i;
+// Downloads from before a page reload can still be running in the main process; their IDs must not clash
+const PAGE_ID = crypto.randomUUID().slice(0, 8);
 const NO_ATTACHMENTS_HINT = "Without the Message Content intent, Discord hides attachments from bots.";
 
 export type JobState = "queued" | "scanning" | "downloading" | "done" | "failed" | "cancelled";
@@ -187,7 +189,7 @@ async function scan(job: DownloadJob) {
 
 async function download(job: DownloadJob, task: FileTask) {
     fileSlots++;
-    const transferId = `dbc-${++transferCount}`;
+    const transferId = `dbc-${PAGE_ID}-${++transferCount}`;
     job.transfers.set(transferId, 0);
     transferOwners.set(transferId, job);
     try {

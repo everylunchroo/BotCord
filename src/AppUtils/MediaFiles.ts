@@ -7,6 +7,21 @@ import { pipeline } from "stream/promises";
 import type { ReadableStream as WebReadableStream } from "stream/web";
 
 const PROGRESS_INTERVAL_MS = 250;
+// Antivirus and the search indexer briefly lock a new file on Windows, which fails the rename
+const RENAME_LOCKED = new Set(["EPERM", "EACCES", "EBUSY"]);
+const RENAME_ATTEMPTS = 5;
+const RENAME_DELAY_MS = 200;
+
+async function renameWhenUnlocked (from: string, to: string) {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return await fs.promises.rename(from, to);
+        } catch (error) {
+            if (attempt >= RENAME_ATTEMPTS || !RENAME_LOCKED.has((error as NodeJS.ErrnoException).code ?? "")) throw error;
+            await new Promise(resolve => setTimeout(resolve, RENAME_DELAY_MS * attempt));
+        }
+    }
+}
 
 // Attachment URLs come from message data, so downloads only ever go to Discord's CDN.
 const MEDIA_HOSTS = new Set(["cdn.discordapp.com", "media.discordapp.net"]);
@@ -38,7 +53,7 @@ export async function streamToFile (
     });
     try {
         await pipeline(Readable.fromWeb(body), counter, fs.createWriteStream(partial), { signal });
-        await fs.promises.rename(partial, target);
+        await renameWhenUnlocked(partial, target);
     } catch (error) {
         await fs.promises.rm(partial, { force: true });
         throw error;

@@ -218,6 +218,8 @@ export function setupIPCEvents (mainApp: DiscordBotClient) {
     const downloadFolders = new Map<string, string>();
     // Downloads in flight, by an ID the renderer picks, so Cancel can stop one mid-file
     const transfers = new Map<string, AbortController>();
+    // Files being written, by path, so only one download writes each file
+    const writing = new Map<string, Promise<unknown>>();
     let lastDownloadRoot: string | undefined;
     const makeDownloadFolder = async (parent: string, name: string) => {
         const folder = fileInFolder(parent, name);
@@ -272,20 +274,30 @@ export function setupIPCEvents (mainApp: DiscordBotClient) {
         if (typeof transferId !== "string" || transferId.length > MAX_TRANSFER_ID || transfers.has(transferId)) {
             throw new Error("Invalid transfer ID.");
         }
-        // Existing files are kept, so running the download again resumes it.
-        const existing = await fs.promises.stat(target).catch(() => null);
-        if (existing) return { status: "skipped", bytes: existing.size };
-        const controller = new AbortController();
-        transfers.set(transferId, controller);
+        // Two downloads into one folder can want the same file: the second waits for the first, then finds it there.
+        while (writing.has(target)) await writing.get(target)!.catch(() => undefined);
+        const work = (async () => {
+            // Existing files are kept, so running the download again resumes it.
+            const existing = await fs.promises.stat(target).catch(() => null);
+            if (existing) return { status: "skipped", bytes: existing.size };
+            const controller = new AbortController();
+            transfers.set(transferId, controller);
+            try {
+                const res = await mainApp.discordSession.fetch(url, { signal: controller.signal });
+                if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+                const bytes = await streamToFile(res.body as WebReadableStream, target, controller.signal, received => {
+                    if (!event.sender.isDestroyed()) event.sender.send(IPCEvent.DownloadProgress, transferId, received);
+                });
+                return { status: "saved", bytes };
+            } finally {
+                transfers.delete(transferId);
+            }
+        })();
+        writing.set(target, work);
         try {
-            const res = await mainApp.discordSession.fetch(url, { signal: controller.signal });
-            if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
-            const bytes = await streamToFile(res.body as WebReadableStream, target, controller.signal, received => {
-                if (!event.sender.isDestroyed()) event.sender.send(IPCEvent.DownloadProgress, transferId, received);
-            });
-            return { status: "saved", bytes };
+            return await work;
         } finally {
-            transfers.delete(transferId);
+            if (writing.get(target) === work) writing.delete(target);
         }
     });
     mainApp.ipcMain.handle(IPCEvent.RequestOpenMessageEditorWindow, event => {
