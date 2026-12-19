@@ -48,6 +48,7 @@ import {
 
 import AuthBoxMultiTokenLogin, { multiTokenState } from "./components/AuthBoxMultiTokenLogin";
 import AuthBoxTokenLogin from "./components/AuthBoxTokenLogin";
+import { channelContextPatch, downloadChannelMedia } from "./components/ChannelDownload";
 import EmbedEditorModal from "./components/EmbedEditor";
 import { openSearchModal, SearchServerListButton } from "./components/SearchModal";
 import { guildContextPatch, PinnedServers, ScrollTopButton, userContextPatch } from "./components/ServerListExtras";
@@ -60,7 +61,6 @@ import { hasEmbedPerms } from "./utils/fakeNitroPlugin";
 import { hookGuildBurst } from "./utils/guildBurst";
 import { hookGuildMarks, unhookGuildMarks } from "./utils/guildMarks";
 import { toWireGuildSettings } from "./utils/guildSettings";
-import { videoAttachments } from "./utils/mediaDownload";
 import { memberDisplayName, sortByDisplayName } from "./utils/memberSort";
 import { doIdentifyFirstPatch, handleClosePatch, handleDispatchPatch, openPrivateChannelPatch, queueBotPresence, requestAllGuildMembers, updateGuildSubscriptionsPatch, voiceStateUpdatePatch } from "./utils/patches";
 import { hookShardEvents, isAllShardsMode } from "./utils/shards";
@@ -101,63 +101,6 @@ async function openGuildById(guildId: string, channelId?: string): Promise<"ok" 
     }
     NavigationRouter.transitionToGuild(guildId, channelId);
     return "ok";
-}
-// One video download at a time; running the command again stops it.
-let activeVideoDownload: { stop: boolean } | null = null;
-
-/** Saves every video attachment in a channel, newest first, to a folder the user picks. */
-async function downloadChannelVideos(channel: Channel) {
-    if (activeVideoDownload) {
-        activeVideoDownload.stop = true;
-        return sendBotMessage(channel.id, { content: "⏹️ Stopping the video download after the current file." });
-    }
-    const guild = channel.guild_id ? GuildStore.getGuild(channel.guild_id) : null;
-    const folder = await window.BotClientNative.pickDownloadFolder(
-        guild ? `${guild.name} - ${channel.name}` : channel.name || channel.id,
-    );
-    if (!folder) return;
-    const job = (activeVideoDownload = { stop: false });
-    const count = { saved: 0, skipped: 0, failed: 0, messages: 0 };
-    let error = "";
-    showToast("Downloading videos... Run /download-videos again to stop.", Toasts.Type.MESSAGE);
-    try {
-        for (let before: string | null = null; !job.stop;) {
-            const { body } = await RestAPI.get({
-                url: Constants.Endpoints.MESSAGES(channel.id),
-                query: before ? { limit: 100, before } : { limit: 100 },
-            });
-            if (!Array.isArray(body) || body.length === 0) break;
-            count.messages += body.length;
-            for (const file of body.flatMap(videoAttachments)) {
-                if (job.stop) break;
-                // Downloaded page by page: attachment URLs are signed and expire.
-                await window.BotClientNative.downloadMedia(folder.id, file.url, file.name).then(
-                    (result: "saved" | "skipped") => count[result]++,
-                    (e: unknown) => {
-                        count.failed++;
-                        BotClientLogger.error("Video download failed", file.name, e);
-                    },
-                );
-            }
-            if (body.length < 100) break;
-            before = body[body.length - 1].id;
-        }
-    } catch (e: any) {
-        error = e?.body ? buildDiscordAPIErrorMessage(e.body) : String(e);
-    } finally {
-        activeVideoDownload = null;
-    }
-    const total = count.saved + count.skipped + count.failed;
-    const lines = [
-        `${job.stop ? "⏹️ Stopped." : error ? "❌ Stopped by an error." : "✅ Done."} Saved **${count.saved}** video(s) to \`${folder.path}\` from ${count.messages} message(s).`,
-        count.skipped ? `${count.skipped} were already there.` : "",
-        count.failed ? `${count.failed} failed (see the console).` : "",
-        !total && !error
-            ? "No videos found. Without the Message Content intent, Discord hides attachments from bots."
-            : "",
-        error,
-    ];
-    sendBotMessage(channel.id, { content: lines.filter(Boolean).join("\n") });
 }
 
 const murmurhash = findByPropsLazy("v3", "v2");
@@ -663,6 +606,8 @@ export default definePlugin({
     dependencies: ["UserSettingsAPI", "ServerListAPI"],
     contextMenus: {
         "guild-context": guildContextPatch,
+        "channel-context": channelContextPatch,
+        "thread-context": channelContextPatch,
         "user-context": userContextPatch,
     },
     settings,
@@ -1380,7 +1325,7 @@ export default definePlugin({
             name: "download-videos",
             description: "Save every video in this channel to a folder (run again to stop)",
             inputType: ApplicationCommandInputType.BUILT_IN,
-            execute: (_opts, ctx) => void downloadChannelVideos(ctx.channel),
+            execute: (_opts, ctx) => void downloadChannelMedia(ctx.channel, "videos"),
         },
         {
             name: "override",

@@ -11,6 +11,7 @@ All notable changes to BotCord (called BotDeck up to 1.0.0) are listed here. Ver
   - **Jump to** finds servers, channels and people by name as you type, with server icons, channel icons and avatars. Fancy-font names match plain letters too. Arrow keys and Enter pick a result.
   - **Messages** searches this server, servers whose name matches, or all servers. Filters: text, author and mentioned user (username or ID), has (link, embed, file, image, video, sound, sticker, poll), date range and pinned.
   - Message results show the author's avatar, the server and channel, and image and video thumbnails, including messages bots build with Components V2. They arrive newest first while servers are searched three at a time, and Stop ends the search.
+- **Download media** in a channel's or thread's right-click menu saves its videos, images or every file to a folder you pick. While a download runs, the same menu shows **Stop download**. `/download-videos` still works.
 - Pinned servers: right-click a server and choose **Pin server** to keep it at the top of the server list. Pin as many as you like.
 - Tag colours: right-click a server and choose **Tag color** to put a coloured ring on its icon.
 - An up button appears once you scroll far down the server list.

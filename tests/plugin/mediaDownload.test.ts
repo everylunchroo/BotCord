@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { videoAttachments } from "../../plugin/utils/mediaDownload";
+import { mediaAttachments } from "../../plugin/utils/mediaDownload";
 
 test("picks videos by content type, falls back to the extension, includes forwards", () => {
     const message = {
@@ -15,10 +15,12 @@ test("picks videos by content type, falls back to the extension, includes forwar
             { message: { attachments: [{ id: "5", filename: "fwd.webm", url: "u5", content_type: "video/webm" }] } },
         ],
     };
-    assert.deepEqual(videoAttachments(message), [
+    assert.deepEqual(mediaAttachments(message, "videos"), [
         { url: "u1", name: "1-clip.mp4" },
         { url: "u3", name: "3-old.MOV" },
         { url: "u5", name: "5-fwd.webm" },
     ]);
-    assert.deepEqual(videoAttachments({}), []);
+    assert.deepEqual(mediaAttachments(message, "images").map(f => f.name), ["2-photo.png", "4-fake.mp4"]);
+    assert.equal(mediaAttachments(message, "files").length, 5);
+    assert.deepEqual(mediaAttachments({}, "videos"), []);
 });
