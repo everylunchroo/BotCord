@@ -249,7 +249,7 @@ const shardOf = (guildId: string) => shards.get(shardForGuild(guildId, total));
 
 const routedSockets = new WeakSet<object>();
 
-/** Sends presence to every shard and guild-scoped ops (voice, member requests) to the shard that owns the guild. */
+/** Sends presence to every shard and guild-scoped ops (voice, members, channel info, soundboard) to the shard that owns the guild. */
 function routeClientSocket() {
     const socket = GatewayConnectionStore.getSocket();
     if (!socket || routedSockets.has(socket)) return;
@@ -258,14 +258,17 @@ function routeClientSocket() {
     socket.send = function (op: number, d: any, ...rest: unknown[]) {
         if (!shards.size) return send.call(this, op, d, ...rest);
         if (op === 3) for (const shard of shards.values()) shard.send(3, d);
-        if ((op === 4 || op === 8) && typeof d?.guild_id === "string") {
+        if ((op === 4 || op === 8 || op === 43) && typeof d?.guild_id === "string") {
             const owner = shardOf(d.guild_id);
             if (owner) return owner.send(op, d);
         }
-        if (op === 8 && Array.isArray(d?.guild_id)) {
-            for (const [owner, guildIds] of groupByShard(d.guild_id, shardOf)) {
-                if (owner) owner.send(8, { ...d, guild_id: guildIds });
-                else send.call(this, 8, { ...d, guild_id: guildIds }, ...rest);
+        // Member requests and soundboard requests can list servers from several shards
+        const listKey = op === 8 ? "guild_id" : op === 31 ? "guild_ids" : null;
+        if (listKey && Array.isArray(d?.[listKey])) {
+            for (const [owner, guildIds] of groupByShard(d[listKey], shardOf)) {
+                const part = { ...d, [listKey]: guildIds };
+                if (owner) owner.send(op, part);
+                else send.call(this, op, part, ...rest);
             }
             return;
         }
