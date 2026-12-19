@@ -39,6 +39,35 @@ export function isAllowedPopoutURL (url: string, port: number): boolean {
     }
 }
 
+interface GatewayInfo {
+    url: string;
+    shards: number;
+    maxConcurrency: number;
+    remaining: number;
+}
+
+/** GET /gateway/bot: the shard count Discord recommends and how many shards may identify at once. */
+function fetchGatewayInfo (mainApp: DiscordBotClient, token: string): Promise<GatewayInfo | null> {
+    return mainApp.discordSession
+        .fetch("https://discord.com/api/v10/gateway/bot", {
+            headers: { Authorization: `Bot ${token}`, "User-Agent": Constants.UserAgentDiscordBot },
+        })
+        .then(res => (res.ok ? res.json() : null))
+        .then(body => {
+            const url = typeof body?.url === "string" && /^wss:\/\/[\w.-]+\.discord\.gg$/.test(body.url) ? body.url : null;
+            const shards = Number(body?.shards);
+            if (!url || !Number.isInteger(shards) || shards < 1 || shards > 10_000) return null;
+            const limit = body.session_start_limit ?? {};
+            return {
+                url,
+                shards,
+                maxConcurrency: Math.max(1, Number(limit.max_concurrency) || 1),
+                remaining: Math.max(0, Number(limit.remaining) || 0),
+            };
+        })
+        .catch(() => null);
+}
+
 export function setupIPCEvents (mainApp: DiscordBotClient) {
     const getWindow = (event: IpcMainEvent, frameName?: string): BrowserWindow | undefined => {
         if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) return;
@@ -88,6 +117,7 @@ export function setupIPCEvents (mainApp: DiscordBotClient) {
         if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");
         if (typeof token !== "string" || token.length > 512) throw new Error("Invalid bot token.");
         token = token.replace(/Bot /gi, "").trim();
+        const gatewayInfo = fetchGatewayInfo(mainApp, token);
         return mainApp.discordSession
             .fetch("https://canary.discord.com/api/v9/applications/@me?with_counts=true", {
                 headers: {
@@ -99,7 +129,8 @@ export function setupIPCEvents (mainApp: DiscordBotClient) {
                 if (!res.ok) throw new Error(res.statusText);
                 return res.json() as Promise<APIApplication>;
             })
-            .then(data => {
+            .then(async data => {
+                const gateway = await gatewayInfo;
                 const applicationFlags = new ApplicationFlagsBitField(data.flags);
                 const skipIntents = new Set<GatewayIntentBits>([
                     GatewayIntentBits.GuildPresences,
@@ -154,7 +185,10 @@ export function setupIPCEvents (mainApp: DiscordBotClient) {
                     success: true,
                     data,
                     intents: IntentsBitField.getIntents(...Array.from(skipIntents)),
-                    allShards:
+                    gateway,
+                    // Discord places servers on shards by ID, not evenly: its recommended count keeps every shard under the cap
+                    allShards: Math.max(
+                        gateway?.shards ?? 0,
                         Math.ceil(
                             ((
                                 data as APIApplication & {
@@ -167,6 +201,7 @@ export function setupIPCEvents (mainApp: DiscordBotClient) {
                                 data.approximate_guild_count ??
                                 0) / mainApp.config.config.servers_per_shard,
                         ) || 1,
+                    ),
                 };
             })
             .catch(e => {

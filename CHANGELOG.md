@@ -2,6 +2,18 @@
 
 All notable changes to BotCord (called BotDeck up to 1.0.0) are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+
+- Every server shows at once, however many shards the bot needs: BotCord connects all shards and merges them into one server list. Voice, member lists and presence work in servers on any shard. Turn off **Connect all shards** in the BotClient plugin settings to go back to one shard at a time.
+- A search panel (the magnifier above the server list, Ctrl+Shift+F or `/search`). It finds servers and channels by name as you type, and searches messages across this server, servers whose name matches, or all servers. Filters: text, author ID, mentioned user ID, has (link, embed, file, image, video, sound, sticker, poll), date range and pinned. Results arrive newest first while servers are searched three at a time, and Stop ends the search.
+
+### Changed
+
+- The shard count follows Discord's recommendation (`/gateway/bot`), so no shard is over the 2,500-server limit.
+- Servers send up to 50 members at login instead of 250, so logging in to thousands of servers moves far less data. The member list still loads members when it opens.
+
 ## [1.3.0] - 2026-12-18
 
 ### Added

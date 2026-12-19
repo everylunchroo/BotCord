@@ -11,6 +11,7 @@ Ref: https://github.com/aiko-chan-ai/DiscordBotClient/issues/183
 
 import { ChatBarButton, ChatBarButtonFactory } from "@api/ChatButtons";
 import { ApplicationCommandInputType, ApplicationCommandOptionType, findOption, sendBotMessage } from "@api/Commands";
+import { addServerListElement, removeServerListElement, ServerListRenderPosition } from "@api/ServerList";
 import { definePluginSettings } from "@api/Settings";
 import ErrorBoundary from "@components/ErrorBoundary";
 import { Paragraph } from "@components/Paragraph";
@@ -50,6 +51,7 @@ import {
 import AuthBoxMultiTokenLogin, { multiTokenState } from "./components/AuthBoxMultiTokenLogin";
 import AuthBoxTokenLogin from "./components/AuthBoxTokenLogin";
 import EmbedEditorModal from "./components/EmbedEditor";
+import { openSearchModal, SearchServerListButton } from "./components/SearchModal";
 // Components
 import { IconEmbedSvg } from "./icon.svg";
 import type { EmojiGuildData, Group, List, MemberPatch, OpItem, Ops } from "./typing/index.d.ts";
@@ -60,11 +62,18 @@ import { toWireGuildSettings } from "./utils/guildSettings";
 import { videoAttachments } from "./utils/mediaDownload";
 import { memberDisplayName, sortByDisplayName } from "./utils/memberSort";
 import { doIdentifyFirstPatch, handleClosePatch, handleDispatchPatch, openPrivateChannelPatch, queueBotPresence, requestAllGuildMembers, updateGuildSubscriptionsPatch, voiceStateUpdatePatch } from "./utils/patches";
+import { hookShardEvents, isAllShardsMode } from "./utils/shards";
 import { SnowflakeUtil } from "./utils/SnowflakeUtil";
 import { PendingReplyStore, uploadFile } from "./utils/voiceMessagePlugin";
 
 const GetToken = findByPropsLazy("getToken", "setToken");
 const LoginToken = findByPropsLazy("loginToken", "login");
+
+function openSearchOnShortcut(event: KeyboardEvent) {
+    if (!event.ctrlKey || !event.shiftKey || event.altKey || event.code !== "KeyF") return;
+    event.preventDefault();
+    openSearchModal();
+}
 
 /**
  * Opens a server by ID, reconnecting to its shard first when it is not loaded (#343).
@@ -76,7 +85,8 @@ async function openGuildById(guildId: string, channelId?: string): Promise<"ok" 
         if (!res?.ok) return "not_member";
         const allShards = parseInt(originalSessionStorage.getItem("allShards") || "1");
         const shardId = String(shardForGuild(guildId, allShards));
-        if (allShards > 1 && originalSessionStorage.getItem("currentShard") !== shardId) {
+        // With every shard connected the server is loading, or the bot left it: wait instead of logging in again
+        if (allShards > 1 && !isAllShardsMode() && originalSessionStorage.getItem("currentShard") !== shardId) {
             originalSessionStorage.setItem("currentShard", shardId);
             await LoginToken.loginToken(GetToken.getToken());
         }
@@ -517,6 +527,12 @@ function persistGuildSettings({ guildId }: { guildId: string | null; }) {
 }
 
 const settings = definePluginSettings({
+    connectAllShards: {
+        description: "Connect every shard at once, so all servers show. Off: one shard at a time (/switch shard)",
+        type: OptionType.BOOLEAN,
+        default: true,
+        restartNeeded: true,
+    },
     showMemberList: {
         description: "Allow fetching member list sidebar",
         type: OptionType.BOOLEAN,
@@ -642,7 +658,7 @@ export default definePlugin({
         },
     ],
     enabledByDefault: true,
-    dependencies: ["UserSettingsAPI"],
+    dependencies: ["UserSettingsAPI", "ServerListAPI"],
     settings,
     required: true,
     patches: [
@@ -989,7 +1005,7 @@ export default definePlugin({
                     match: /(token:\w+)(,capabilities:)/,
                     replace:
                         // large_threshold 250 (the maximum): servers up to 250 members arrive with their offline members too
-                        "$1,intents:botInfo.intents,shard:[parseInt($self.sessionStorage.getItem('currentShard')||0),botInfo.allShards],large_threshold:250$2",
+                        "$1,intents:botInfo.intents,shard:[parseInt($self.sessionStorage.getItem('currentShard')||0),botInfo.allShards]$2",
                 },
                 // QoS Heartbeat: bots only accept a null `qos`, any object closes with 4002
                 {
@@ -1313,6 +1329,12 @@ export default definePlugin({
                 const subCommand = opts[0];
                 switch (subCommand.name) {
                     case "shard": {
+                        if (isAllShardsMode()) {
+                            sendBotMessage(ctx.channel.id, {
+                                content: "All shards are connected, so every server is already loaded. Turn off **Connect all shards** in the BotClient plugin settings to switch shards.",
+                            });
+                            break;
+                        }
                         const id = findOption<number>(subCommand.options, "id", 0);
                         const allShards = parseInt((originalSessionStorage.getItem("allShards") as string) || "0");
                         if (id < 0 || id + 1 > allShards) {
@@ -1345,6 +1367,12 @@ export default definePlugin({
                     }
                 }
             },
+        },
+        {
+            name: "search",
+            description: "Search servers, channels and messages across every server (Ctrl+Shift+F)",
+            inputType: ApplicationCommandInputType.BUILT_IN,
+            execute: () => void openSearchModal(),
         },
         {
             name: "download-videos",
@@ -1618,8 +1646,14 @@ export default definePlugin({
         );
 
         this.applyGlobalPatches();
+        hookShardEvents();
+        addServerListElement(ServerListRenderPosition.Above, this.renderSearchButton);
+        window.addEventListener("keydown", openSearchOnShortcut);
     },
+    renderSearchButton: ErrorBoundary.wrap(SearchServerListButton, { noop: true }),
     stop() {
+        removeServerListElement(ServerListRenderPosition.Above, this.renderSearchButton);
+        window.removeEventListener("keydown", openSearchOnShortcut);
         // Editor window may have been opened without completing the port handshake, leaving a dangling "message" listener and an open port
         if (currentMessageHandler) {
             window.removeEventListener("message", currentMessageHandler);

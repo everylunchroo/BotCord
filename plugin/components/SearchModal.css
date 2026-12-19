@@ -1,0 +1,194 @@
+.dbc-search {
+    --dbc-gap: 8px;
+    --dbc-radius: 8px;
+    --dbc-surface: var(--background-mod-subtle, var(--background-modifier-hover, rgb(255 255 255 / 4%)));
+    --dbc-surface-strong: var(--background-mod-normal, var(--background-modifier-active, rgb(255 255 255 / 8%)));
+    --dbc-line: var(--border-subtle, var(--background-modifier-accent, rgb(255 255 255 / 8%)));
+    --dbc-text: var(--text-default, var(--text-normal));
+    --dbc-muted: var(--text-muted);
+    --dbc-accent: var(--brand-500, #5865f2);
+    --dbc-warn: var(--text-feedback-warning, var(--status-warning, #f0b232));
+    --dbc-ease: cubic-bezier(.2, .7, .3, 1);
+
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--dbc-gap) * 1.5);
+    padding: 4px 16px 16px;
+    color: var(--dbc-text);
+}
+
+.dbc-search-tabs {
+    display: flex;
+    gap: 4px;
+    border-bottom: 1px solid var(--dbc-line);
+}
+
+.dbc-search-tab {
+    padding: 8px 12px;
+    background: none;
+    color: var(--dbc-muted);
+    font: 600 14px/1 var(--font-primary, inherit);
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    cursor: pointer;
+    transition: color 120ms var(--dbc-ease), border-color 120ms var(--dbc-ease);
+}
+
+.dbc-search-tab:hover { color: var(--dbc-text); }
+.dbc-search-tab[aria-selected="true"] { color: var(--dbc-text); border-bottom-color: var(--dbc-accent); }
+
+.dbc-search-pane,
+.dbc-search-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dbc-gap);
+}
+
+.dbc-search-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    border-radius: var(--dbc-radius);
+    border: 1px solid var(--dbc-line);
+    background: var(--input-background, var(--background-base-lowest, var(--background-tertiary)));
+    color: var(--dbc-text);
+    font-size: 14px;
+    color-scheme: dark light;
+}
+
+.dbc-search-input-main { padding: 12px 14px; font-size: 16px; }
+.dbc-search-inline { width: auto; flex: 1 1 180px; }
+
+.dbc-search-input:focus-visible,
+.dbc-search-row:focus-visible,
+.dbc-search-chip:focus-visible,
+.dbc-search-tab:focus-visible,
+.dbc-search-go:focus-visible,
+.dbc-search-server-button:focus-visible {
+    outline: 2px solid var(--dbc-accent);
+    outline-offset: 1px;
+}
+
+.dbc-search-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: var(--dbc-gap);
+}
+
+.dbc-search-grid label,
+.dbc-search-chips legend {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    color: var(--dbc-muted);
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .02em;
+}
+
+.dbc-search-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.dbc-search-chips legend { float: left; width: 100%; margin-bottom: 4px; }
+
+.dbc-search-chip {
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--dbc-line);
+    background: none;
+    color: var(--dbc-text);
+    font-size: 13px;
+    text-transform: capitalize;
+    cursor: pointer;
+    transition: background-color 120ms var(--dbc-ease), border-color 120ms var(--dbc-ease);
+}
+
+.dbc-search-chip:hover { background: var(--dbc-surface); }
+.dbc-search-chip[aria-pressed="true"] { background: var(--dbc-accent); border-color: var(--dbc-accent); color: #fff; }
+
+.dbc-search-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; margin-left: 4px; }
+
+.dbc-search-actions { display: flex; align-items: center; gap: 12px; }
+
+.dbc-search-go {
+    padding: 8px 20px;
+    border-radius: var(--dbc-radius);
+    background: var(--dbc-accent);
+    color: #fff;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 120ms var(--dbc-ease), opacity 120ms var(--dbc-ease);
+}
+
+.dbc-search-go:hover { opacity: .9; }
+.dbc-search-go:active { transform: scale(.97); }
+.dbc-search-stop { background: var(--button-danger-background, #da373c); }
+
+.dbc-search-status,
+.dbc-search-note { color: var(--dbc-muted); font-size: 13px; margin: 0; }
+.dbc-search-warn { color: var(--dbc-warn); }
+
+.dbc-search-results {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    max-height: 46vh;
+    overflow-y: auto;
+    contain: content;
+}
+
+.dbc-search-row {
+    display: flex;
+    width: 100%;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: none;
+    color: var(--dbc-text);
+    text-align: left;
+    cursor: pointer;
+}
+
+.dbc-search-row:hover { background: var(--dbc-surface); }
+.dbc-search-row:active { background: var(--dbc-surface-strong); }
+.dbc-search-label { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbc-search-detail { flex-shrink: 0; color: var(--dbc-muted); font-size: 12px; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.dbc-search-hit { flex-direction: column; align-items: stretch; gap: 4px; border-left: 2px solid transparent; }
+.dbc-search-hit:hover { border-left-color: var(--dbc-accent); }
+.dbc-search-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--dbc-muted); }
+.dbc-search-meta strong { color: var(--dbc-text); font-size: 13px; }
+.dbc-search-meta time { margin-left: auto; font-variant-numeric: tabular-nums; }
+.dbc-search-text { font-size: 14px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.dbc-search-server-button {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    margin: 0 auto 8px;
+    border-radius: 50%;
+    background: var(--dbc-surface, var(--background-base-low, var(--background-secondary)));
+    color: var(--interactive-normal, var(--text-muted));
+    cursor: pointer;
+    transition: border-radius 150ms var(--dbc-ease, ease), background-color 150ms ease, color 150ms ease;
+}
+
+.dbc-search-server-button:hover { border-radius: 16px; background: var(--brand-500, #5865f2); color: #fff; }
+
+@media (prefers-reduced-motion: reduce) {
+    .dbc-search *, .dbc-search-server-button { transition: none !important; }
+}

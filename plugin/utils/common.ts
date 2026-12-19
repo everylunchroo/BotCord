@@ -12,6 +12,16 @@ export const originalSessionStorage = window.sessionStorage;
 export const shardForGuild = (guildId: string, allShards: number) =>
     Number((BigInt(guildId) >> 22n) % BigInt(Math.max(1, allShards || 1)));
 
+/** Groups guild IDs by the shard that owns them; `undefined` is the client's own shard. */
+export function groupByShard<T>(guildIds: string[], owner: (guildId: string) => T | undefined) {
+    const groups = new Map<T | undefined, string[]>();
+    for (const id of guildIds) {
+        const key = owner(id);
+        groups.set(key, [...(groups.get(key) ?? []), id]);
+    }
+    return groups;
+}
+
 export function extractApiErrors(errorResponse) {
     const extractedErrors: {
         path: string;
