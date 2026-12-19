@@ -6,6 +6,7 @@ import { app, BrowserWindow, dialog, IpcMainEvent, IpcMainInvokeEvent, shell, We
 import fs from "fs";
 import { ApplicationFlagsBitField, IntentsBitField } from "src/AppUtils/DiscordBitField";
 import { ApexExperiment, GuildExperiment, UserExperiment } from "src/AppUtils/Experiments";
+import { openInMainClient } from "src/AppUtils/MainClient";
 import { fileInFolder, isAllowedMediaURL, safeFileName } from "src/AppUtils/MediaFiles";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
@@ -15,7 +16,7 @@ import type { DiscordBotClient } from ".";
 import Constants from "./Constants";
 import { IPCEvent } from "./IPCEvents";
 
-// Only what the user's own client opens from a discord:// link: an invite, or the DM home
+// Only what the user's own client opens from a discord:// link: an invite, the DM home or a profile
 const MAIN_CLIENT_PATH = /^\/(?:invite\/[A-Za-z0-9-]{1,64}|channels\/@me|users\/\d{17,20})$/;
 
 export function isTrustedAppFrame (event: IpcMainEvent | IpcMainInvokeEvent, contents: WebContents | undefined): boolean {
@@ -233,7 +234,7 @@ export function setupIPCEvents (mainApp: DiscordBotClient) {
     mainApp.ipcMain.handle(IPCEvent.OpenInMainClient, async (event, path: unknown) => {
         if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");
         if (typeof path !== "string" || !MAIN_CLIENT_PATH.test(path)) throw new Error("Invalid main client path.");
-        await shell.openExternal(`discord://-${path}`);
+        await openInMainClient(path);
         return true;
     });
     mainApp.ipcMain.handle(IPCEvent.DownloadMedia, async (event, folderId: unknown, url: unknown, name: unknown) => {

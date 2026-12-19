@@ -16,6 +16,7 @@ All notable changes to BotCord (called BotDeck up to 1.0.0) are listed here. Ver
 - An up button appears once you scroll far down the server list.
 - **Join on main account** (right-click a server) makes a one-use invite, or uses the server's vanity link, and opens it in your own Discord app.
 - **Add friend on main account** (right-click a person, or Shift+Enter on them in search) opens their profile in your own Discord app, where Add Friend is one click. Their username is copied too, for a Discord app that can't open profile links.
+- Both main-account links go to a running pealzcord when there is one (it leaves `discord://` links to the official app), and otherwise to whichever app opens `discord://` links.
 - Searching a server's bans and the soundboard's default sounds work for bots. Discord refuses both to bots, so BotCord answers them itself.
 
 ### Changed
