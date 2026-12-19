@@ -1,6 +1,6 @@
 /* Copyright Elysia © 2025. All rights reserved */
 
-import { APIUser } from "discord-api-types/v10";
+import { APIApplication, APIUser } from "discord-api-types/v10";
 import { net } from "electron";
 import { Request, Response, Router } from "express";
 import Constants from "src/AppCore/Constants";
@@ -53,34 +53,47 @@ export const callbackEditCurrentUser = (
     >,
     resCallback: Response,
 ) => {
-    const body: Record<string, unknown> = {};
-    if ("banner" in reqCallback.body) body.banner = reqCallback.body.banner;
-    net.fetch("https://canary.discord.com/api/v10/users/@me", {
-        headers: {
-            authorization: reqCallback.headers.authorization,
-            "user-agent": Constants.UserAgentDiscordBot,
-            "Content-Type": "application/json",
-        } as Record<string, string>,
-        method: "PATCH",
-        body: JSON.stringify(body),
-    })
-        .then(r => r.json() as Promise<APIUser>)
-        .then(d => {
-            return resCallback.send({
+    const patch = <T>(endpoint: string, body: Record<string, unknown>) =>
+        net
+            .fetch(`https://canary.discord.com/api/v10/${endpoint}`, {
+                headers: {
+                    authorization: reqCallback.headers.authorization,
+                    "user-agent": Constants.UserAgentDiscordBot,
+                    "Content-Type": "application/json",
+                } as Record<string, string>,
+                method: "PATCH",
+                body: JSON.stringify(body),
+            })
+            .then(async r => {
+                const data = await r.json();
+                // Discord's own error body, so the client shows why the save failed (e.g. a too long About Me)
+                if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status, data });
+                return data as T;
+            });
+    const { body } = reqCallback;
+    Promise.all([
+        patch<APIUser>("users/@me", "banner" in body ? { banner: body.banner } : {}),
+        // A bot's About Me is its application description; an empty PATCH just returns the current one.
+        patch<APIApplication>("applications/@me", "bio" in body ? { description: body.bio ?? "" } : {}),
+    ])
+        .then(([user, application]) =>
+            resCallback.send({
                 guild_id: null,
                 pronouns: "",
-                bio: null,
-                banner: d.banner,
+                bio: application.description || null,
+                banner: user.banner,
                 accent_color: null,
                 theme_colors: null,
                 popout_animation_particle_type: null,
                 emoji: null,
                 profile_effect: null,
-            });
-        })
+            }),
+        )
         .catch(err => {
             console.error("Error in /users/@me/profile PATCH (user):", err);
-            if (!resCallback.headersSent) resCallback.status(500).send({ message: "Internal Server Error", code: 500 });
+            if (!resCallback.headersSent) {
+                resCallback.status(err.status ?? 500).send(err.data ?? { message: "Internal Server Error", code: 500 });
+            }
         });
 };
 

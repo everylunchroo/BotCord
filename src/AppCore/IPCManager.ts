@@ -1,9 +1,15 @@
 /* Copyright Elysia © 2025. All rights reserved */
 
+import { randomUUID } from "crypto";
 import { APIApplication, ApplicationFlags, GatewayIntentBits } from "discord-api-types/v10";
 import { app, BrowserWindow, dialog, IpcMainEvent, IpcMainInvokeEvent, shell, WebContents } from "electron";
+import fs from "fs";
 import { ApplicationFlagsBitField, IntentsBitField } from "src/AppUtils/DiscordBitField";
 import { ApexExperiment, GuildExperiment, UserExperiment } from "src/AppUtils/Experiments";
+import { fileInFolder, isAllowedMediaURL, safeFileName } from "src/AppUtils/MediaFiles";
+import { Readable } from "stream";
+import { pipeline } from "stream/promises";
+import type { ReadableStream as WebReadableStream } from "stream/web";
 
 import type { DiscordBotClient } from ".";
 import Constants from "./Constants";
@@ -159,7 +165,7 @@ export function setupIPCEvents (mainApp: DiscordBotClient) {
                             ).bot_approximate_guild_count ??
                                 // Old field, it reflects the number of guilds that have added this application as an intergration
                                 data.approximate_guild_count ??
-                                0) / Number(mainApp.config.config.guilds_per_shard),
+                                0) / mainApp.config.config.servers_per_shard,
                         ) || 1,
                 };
             })
@@ -169,6 +175,43 @@ export function setupIPCEvents (mainApp: DiscordBotClient) {
                     message: e.message,
                 };
             });
+    });
+    // The renderer only ever gets an id for a folder the user picked, never a path it can choose.
+    const downloadFolders = new Map<string, string>();
+    mainApp.ipcMain.handle(IPCEvent.PickDownloadFolder, async (event, name: unknown) => {
+        if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");
+        const { canceled, filePaths } = await dialog.showOpenDialog(mainApp.appWindow, {
+            title: "Choose where to save the videos",
+            properties: ["openDirectory", "createDirectory"],
+        });
+        if (canceled || !filePaths[0]) return null;
+        const folder = fileInFolder(filePaths[0], safeFileName(name, "BotCord downloads"));
+        if (!folder) throw new Error("Invalid folder name.");
+        await fs.promises.mkdir(folder, { recursive: true });
+        const id = randomUUID();
+        downloadFolders.set(id, folder);
+        return { id, path: folder };
+    });
+    mainApp.ipcMain.handle(IPCEvent.DownloadMedia, async (event, folderId: unknown, url: unknown, name: unknown) => {
+        if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");
+        const folder = typeof folderId === "string" ? downloadFolders.get(folderId) : undefined;
+        if (!folder) throw new Error("Unknown download folder.");
+        if (!isAllowedMediaURL(url)) throw new Error("Only Discord CDN files can be downloaded.");
+        const target = fileInFolder(folder, name);
+        if (!target) throw new Error("Invalid file name.");
+        // Existing files are kept, so running the download again resumes it.
+        if (fs.existsSync(target)) return "skipped";
+        const res = await mainApp.discordSession.fetch(url);
+        if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+        const partial = `${target}.part`;
+        try {
+            await pipeline(Readable.fromWeb(res.body as WebReadableStream), fs.createWriteStream(partial));
+            await fs.promises.rename(partial, target);
+        } catch (error) {
+            await fs.promises.rm(partial, { force: true });
+            throw error;
+        }
+        return "saved";
     });
     mainApp.ipcMain.handle(IPCEvent.RequestOpenMessageEditorWindow, event => {
         if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");

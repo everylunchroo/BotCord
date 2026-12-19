@@ -53,11 +53,24 @@ export const settingsDefinitions = [
     {
         key: "guilds_per_shard",
         displayName: "Guilds per shard",
-        description: "Target servers per shard. Used to calculate shard count at your next login.",
+        // Replaced by servers_per_shard: every install stored this old default of 100, which hid most servers of verified bots.
+        description: "Reserved for compatibility; currently has no effect.",
         type: "number",
         defaultValue: 100,
         min: 1,
         max: Number.MAX_SAFE_INTEGER,
+        integer: true,
+        hidden: true,
+    },
+    {
+        key: "servers_per_shard",
+        displayName: "Servers per shard",
+        description: "Most servers shown at once. Lower values split the server list across shards (/switch shard). Applies at your next login.",
+        type: "number",
+        defaultValue: 2500,
+        min: 1,
+        // Discord closes a shard holding more servers (4011 Sharding required).
+        max: 2500,
         integer: true,
     },
     {

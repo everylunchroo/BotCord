@@ -91,6 +91,12 @@ contextBridge.exposeInMainWorld("BotClientNative", {
     requestOpenMessageEditorWindow () {
         return ipcRenderer.invoke(IPCEvent.RequestOpenMessageEditorWindow);
     },
+    pickDownloadFolder (name: string): Promise<{ id: string; path: string } | null> {
+        return ipcRenderer.invoke(IPCEvent.PickDownloadFolder, name);
+    },
+    downloadMedia (folderId: string, url: string, name: string): Promise<"saved" | "skipped"> {
+        return ipcRenderer.invoke(IPCEvent.DownloadMedia, folderId, url, name);
+    },
 });
 
 ipcRenderer.on(IPCEvent.MainAppReceiveEditorPort, event => {

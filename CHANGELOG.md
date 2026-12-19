@@ -2,6 +2,29 @@
 
 All notable changes to BotCord (called BotDeck up to 1.0.0) are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [1.3.0] - 2026-12-18
+
+### Added
+
+- `/download-videos` saves every video in a channel (attachments and forwarded videos) to a folder you pick. Run it again to stop; a later run skips files already saved.
+- A local theme: put a `custom.css` in BotCord's data folder. It may `@import` other local `.css` files or URLs, and Ctrl+R reloads it.
+- Bot activity: Playing, Streaming, Listening to, Watching or Competing in, set in the BotClient plugin settings.
+- The member list loads every member of servers up to 10,000 members when the bot has the Server Members intent, instead of only those Discord sent at login.
+- Server templates can be used again: bots with Manage Server may list, create, sync and delete them.
+
+### Changed
+
+- Verified bots now show all their servers: one shard holds up to 2,500 servers (Discord's limit) instead of 100. The new **Servers per shard** setting replaces **Guilds per shard**, whose stored value of 100 no longer applies.
+- Searching a server channel uses Discord's server message search, which bots may use with the Message Content intent. DM search filters the latest messages by text and author instead of listing them all as results.
+- Thread search pages through every archived thread, including private ones when the bot has Manage Threads, filters by name and tag, and lists active threads.
+
+### Fixed
+
+- Saving the bot's About Me did nothing. It is now saved as the application description, which Discord shows as the bot's About Me.
+- A search whose text contained a blocked route name, such as "notes" or "science", was refused with a fake 403.
+- Close code 4011 (sharding required) now says to lower Servers per shard.
+- Update checks, the tray's GitHub link and the issue links pointed at the suspended pealz1 account. They now use everylunchroo/BotCord.
+
 ## [1.2.0] - 2026-11-05
 
 A maintenance release: BotCord moves to Electron 45 and Express 5. Nothing changes in how you use it.

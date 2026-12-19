@@ -86,7 +86,8 @@ app.all("/developers/*path", (req, res) => {
 // Other
 app.use((req, res, next) => {
     if (req.originalUrl.endsWith(".map")) return res.status(404).send();
-    if (Constants.BlacklistRoutes.some(_ => req.originalUrl.includes(_))) {
+    // The path only: a search query that merely contains "notes" or "science" must not be blocked.
+    if (Constants.BlacklistRoutes.some(_ => req.path.includes(_))) {
         return res.status(403).send({
             message: "APIServer: Bots cannot use this endpoint",
             code: 20001,
