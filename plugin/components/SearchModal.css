@@ -174,12 +174,18 @@
 .dbc-search-meta time { margin-left: auto; font-variant-numeric: tabular-nums; }
 .dbc-search-text { font-size: 14px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* flex: none, or the server list's flex column squeezes it into an oval.
+   Discord centres server icons in a 72px row that overhangs the 64px list, hence the 16px offset. */
 .dbc-search-server-button {
     display: grid;
+    flex: none;
     place-items: center;
-    width: 48px;
-    height: 48px;
-    margin: 0 auto 8px;
+    box-sizing: border-box;
+    width: 40px;
+    height: 40px;
+    margin: 0 0 0 16px;
+    padding: 0;
+    border: 0;
     border-radius: 50%;
     background: var(--dbc-surface, var(--background-base-low, var(--background-secondary)));
     color: var(--interactive-normal, var(--text-muted));

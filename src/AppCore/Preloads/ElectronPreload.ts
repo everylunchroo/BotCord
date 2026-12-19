@@ -97,6 +97,10 @@ contextBridge.exposeInMainWorld("BotClientNative", {
     downloadMedia (folderId: string, url: string, name: string): Promise<"saved" | "skipped"> {
         return ipcRenderer.invoke(IPCEvent.DownloadMedia, folderId, url, name);
     },
+    /** Opens an invite (or the DM home) in the user's own Discord client through a discord:// link. */
+    openInMainClient (path: string): Promise<true> {
+        return ipcRenderer.invoke(IPCEvent.OpenInMainClient, path);
+    },
 });
 
 ipcRenderer.on(IPCEvent.MainAppReceiveEditorPort, event => {

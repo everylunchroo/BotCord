@@ -15,6 +15,9 @@ import type { DiscordBotClient } from ".";
 import Constants from "./Constants";
 import { IPCEvent } from "./IPCEvents";
 
+// Only what the user's own client opens from a discord:// link: an invite, or the DM home
+const MAIN_CLIENT_PATH = /^\/(?:invite\/[A-Za-z0-9-]{1,64}|channels\/@me)$/;
+
 export function isTrustedAppFrame (event: IpcMainEvent | IpcMainInvokeEvent, contents: WebContents | undefined): boolean {
     if (!contents || event.sender !== contents || event.senderFrame !== contents.mainFrame) return false;
     try {
@@ -226,6 +229,12 @@ export function setupIPCEvents (mainApp: DiscordBotClient) {
         const id = randomUUID();
         downloadFolders.set(id, folder);
         return { id, path: folder };
+    });
+    mainApp.ipcMain.handle(IPCEvent.OpenInMainClient, async (event, path: unknown) => {
+        if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");
+        if (typeof path !== "string" || !MAIN_CLIENT_PATH.test(path)) throw new Error("Invalid main client path.");
+        await shell.openExternal(`discord://-${path}`);
+        return true;
     });
     mainApp.ipcMain.handle(IPCEvent.DownloadMedia, async (event, folderId: unknown, url: unknown, name: unknown) => {
         if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");

@@ -50,6 +50,7 @@ import AuthBoxMultiTokenLogin, { multiTokenState } from "./components/AuthBoxMul
 import AuthBoxTokenLogin from "./components/AuthBoxTokenLogin";
 import EmbedEditorModal from "./components/EmbedEditor";
 import { openSearchModal, SearchServerListButton } from "./components/SearchModal";
+import { guildContextPatch, PinnedServers, ScrollTopButton, userContextPatch } from "./components/ServerListExtras";
 // Components
 import { IconEmbedSvg } from "./icon.svg";
 import type { EmojiGuildData, Group, List, MemberPatch, OpItem, Ops } from "./typing/index.d.ts";
@@ -57,6 +58,7 @@ import { buildDiscordAPIErrorMessage, originalSessionStorage, RegExToken, shardF
 import db from "./utils/database";
 import { hasEmbedPerms } from "./utils/fakeNitroPlugin";
 import { hookGuildBurst } from "./utils/guildBurst";
+import { hookGuildMarks, unhookGuildMarks } from "./utils/guildMarks";
 import { toWireGuildSettings } from "./utils/guildSettings";
 import { videoAttachments } from "./utils/mediaDownload";
 import { memberDisplayName, sortByDisplayName } from "./utils/memberSort";
@@ -659,6 +661,10 @@ export default definePlugin({
     ],
     enabledByDefault: true,
     dependencies: ["UserSettingsAPI", "ServerListAPI"],
+    contextMenus: {
+        "guild-context": guildContextPatch,
+        "user-context": userContextPatch,
+    },
     settings,
     required: true,
     patches: [
@@ -1644,12 +1650,17 @@ export default definePlugin({
         this.applyGlobalPatches();
         hookShardEvents();
         hookGuildBurst();
-        addServerListElement(ServerListRenderPosition.Above, this.renderSearchButton);
+        hookGuildMarks();
+        // Rendered in this order under the home button
+        for (const render of [this.renderSearchButton, this.renderScrollTop, this.renderPinned]) addServerListElement(ServerListRenderPosition.Above, render);
         window.addEventListener("keydown", openSearchOnShortcut);
     },
     renderSearchButton: ErrorBoundary.wrap(SearchServerListButton, { noop: true }),
+    renderScrollTop: ErrorBoundary.wrap(ScrollTopButton, { noop: true }),
+    renderPinned: ErrorBoundary.wrap(PinnedServers, { noop: true }),
     stop() {
-        removeServerListElement(ServerListRenderPosition.Above, this.renderSearchButton);
+        for (const render of [this.renderSearchButton, this.renderScrollTop, this.renderPinned]) removeServerListElement(ServerListRenderPosition.Above, render);
+        unhookGuildMarks();
         window.removeEventListener("keydown", openSearchOnShortcut);
         // Editor window may have been opened without completing the port handshake, leaving a dangling "message" listener and an open port
         if (currentMessageHandler) {
