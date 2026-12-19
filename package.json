@@ -98,7 +98,7 @@
     "vite": "^8.3.6"
   },
   "dependencies": {
-    "@sapphire/snowflake": "^3.5.5",
+    "@sapphire/snowflake": "^4.0.1",
     "dexie": "^4.4.7",
     "discord-api-types": "^0.38.57",
     "discord-protos": "^1.2.399",
