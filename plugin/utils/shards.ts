@@ -39,6 +39,24 @@ export const identifyBucket = (shardId: number, maxConcurrency: number) => shard
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 let identifyQueues = new Map<number, Promise<void>>();
+// When each bucket may send its next identify. Connect and HELLO take varying time, so op 2 itself is spaced.
+let nextIdentifyAt = new Map<number, number>();
+
+/** Milliseconds this shard waits before sending op 2; reserves the bucket's next slot. */
+function reserveIdentify(shardId: number, maxConcurrency: number) {
+    const bucket = identifyBucket(shardId, maxConcurrency);
+    const at = Math.max(Date.now(), nextIdentifyAt.get(bucket) ?? 0);
+    nextIdentifyAt.set(bucket, at + IDENTIFY_SPACING_MS);
+    return at - Date.now();
+}
+
+/** The gateway URL with the API version the client itself uses, so events reach its stores in the shape they expect. */
+function gatewayUrl(base: string) {
+    const url = new URL(base);
+    url.searchParams.set("v", String((window as any).GLOBAL_ENV?.API_VERSION ?? 9));
+    url.searchParams.set("encoding", "json");
+    return url.toString();
+}
 
 /** Resolves when this shard may identify; identifies in one bucket wait IDENTIFY_SPACING_MS for each other. */
 function identifySlot(shardId: number, maxConcurrency: number) {
@@ -85,7 +103,7 @@ class ShardSocket {
             await identifySlot(this.id, this.login.maxConcurrency);
         }
         if (this.stopped) return;
-        const ws = new WebSocket(`${(resume && this.resumeUrl) || this.login.gatewayUrl}/?v=10&encoding=json`);
+        const ws = new WebSocket(gatewayUrl((resume && this.resumeUrl) || this.login.gatewayUrl));
         this.ws = ws;
         ws.binaryType = "arraybuffer";
         ws.onmessage = event => {
@@ -121,6 +139,13 @@ class ShardSocket {
             this.send(1, this.seq);
         }, interval);
         if (this.sessionId) return this.send(6, { token: this.login.token, session_id: this.sessionId, seq: this.seq });
+        const { ws } = this;
+        setTimeout(() => {
+            if (this.ws === ws) this.identify();
+        }, reserveIdentify(this.id, this.login.maxConcurrency));
+    }
+
+    private identify() {
         this.send(2, {
             token: this.login.token,
             intents: this.login.intents,
@@ -199,7 +224,10 @@ export function startExtraShards(login: ShardLogin, primary: number) {
     stopExtraShards();
     total = login.total;
     announced = false;
-    identifyQueues = new Map([[identifyBucket(primary, login.maxConcurrency), sleep(IDENTIFY_SPACING_MS)]]);
+    // The client's own shard identified just before READY
+    const primaryBucket = identifyBucket(primary, login.maxConcurrency);
+    identifyQueues = new Map([[primaryBucket, sleep(IDENTIFY_SPACING_MS)]]);
+    nextIdentifyAt = new Map([[primaryBucket, Date.now() + IDENTIFY_SPACING_MS]]);
     routeClientSocket();
     const onReady = () => {
         if (announced || [...shards.values()].some(shard => !shard.ready)) return;

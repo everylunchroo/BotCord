@@ -378,14 +378,15 @@ export async function doIdentifyFirstPatch(token: string, self: any, handleClose
     if (parseInt(originalSessionStorage.getItem("currentShard")!) + 1 > allShards) {
         originalSessionStorage.setItem("currentShard", "0");
     }
-    const allShardsMode = Boolean(self.settings.store.connectAllShards && allShards > 1 && gateway && gateway.remaining >= allShards);
+    // Without /gateway/bot (request failed) connect anyway, on the client's gateway one identify at a time
+    const allShardsMode = Boolean(self.settings.store.connectAllShards && allShards > 1 && (!gateway || gateway.remaining >= allShards));
     pendingShardLogin = allShardsMode
         ? {
             token,
             intents,
             total: allShards,
-            gatewayUrl: gateway.url,
-            maxConcurrency: gateway.maxConcurrency,
+            gatewayUrl: gateway?.url ?? window.GLOBAL_ENV.GATEWAY_ENDPOINT,
+            maxConcurrency: gateway?.maxConcurrency ?? 1,
             presence: () => botPresencePayload(self.settings.store),
         }
         : null;
