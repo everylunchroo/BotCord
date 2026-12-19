@@ -39,6 +39,11 @@ ipcRenderer.on(IPCEvent.LogFromMainProcess, (_event, scope, level: LogLevel, ...
     logger[level](scope, ...args);
 });
 
+let downloadProgressListener: ((transferId: string, received: number) => void) | null = null;
+ipcRenderer.on(IPCEvent.DownloadProgress, (_event, transferId: string, received: number) => {
+    downloadProgressListener?.(transferId, received);
+});
+
 contextBridge.exposeInMainWorld("BotClientNative", {
     getBotInfo: (token: string) => {
         return ipcRenderer.invoke(IPCEvent.GetBotInfo, token);
@@ -94,8 +99,26 @@ contextBridge.exposeInMainWorld("BotClientNative", {
     pickDownloadFolder (name: string): Promise<{ id: string; path: string } | null> {
         return ipcRenderer.invoke(IPCEvent.PickDownloadFolder, name);
     },
-    downloadMedia (folderId: string, url: string, name: string): Promise<"saved" | "skipped"> {
-        return ipcRenderer.invoke(IPCEvent.DownloadMedia, folderId, url, name);
+    createDownloadSubfolder (parentId: string, name: string): Promise<{ id: string; path: string }> {
+        return ipcRenderer.invoke(IPCEvent.CreateDownloadSubfolder, parentId, name);
+    },
+    openDownloadFolder (folderId: string): Promise<string> {
+        return ipcRenderer.invoke(IPCEvent.OpenDownloadFolder, folderId);
+    },
+    /** Saves one file; `transferId` names it for progress events and cancelDownload. */
+    downloadMedia (folderId: string, url: string, name: string, transferId: string): Promise<{ status: "saved" | "skipped"; bytes: number }> {
+        return ipcRenderer.invoke(IPCEvent.DownloadMedia, folderId, url, name, transferId);
+    },
+    cancelDownload (transferId: string): Promise<boolean> {
+        return ipcRenderer.invoke(IPCEvent.CancelDownload, transferId);
+    },
+    /** One listener for every transfer's progress; a later call replaces it. */
+    onDownloadProgress (listener: (transferId: string, received: number) => void) {
+        downloadProgressListener = listener;
+    },
+    /** Opens an invite (or the DM home) in the user's own Discord client through a discord:// link. */
+    openInMainClient (path: string): Promise<true> {
+        return ipcRenderer.invoke(IPCEvent.OpenInMainClient, path);
     },
 });
 

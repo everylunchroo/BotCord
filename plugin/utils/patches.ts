@@ -6,9 +6,12 @@
 
 import * as DataStore from "@api/DataStore";
 import { findStoreLazy } from "@webpack";
-import { ChannelStore, Constants, FluxDispatcher, RestAPI, Toasts, UserStore } from "@webpack/common";
+import { ChannelStore, Constants, FluxDispatcher, RestAPI, UserStore } from "@webpack/common";
 
 import { originalSessionStorage } from "./common";
+import { expectGuilds, resetGuildBurst } from "./guildBurst";
+import { type ShardLogin, startExtraShards, stopExtraShards } from "./shards";
+import { Toasts } from "./toast";
 
 // Vencord.Webpack.findByProps('getSocket').getSocket()
 const GatewayConnectionStore: {
@@ -127,8 +130,8 @@ export interface PresenceSettings {
     activityUrl: string;
 }
 
-/** Sends the bot's status, custom status and chosen activity (Playing, Listening to, ...). */
-export function sendBotPresence(store: PresenceSettings) {
+/** The bot's status, custom status and chosen activity (Playing, Listening to, ...), as op 3 and identify take it. */
+export function botPresencePayload(store: PresenceSettings) {
     const status = Vencord.Api.UserSettings.getUserSetting("status", "status")?.getSetting() || "online";
     const customStatus = Vencord.Api.UserSettings.getUserSetting("status", "customStatus")?.getSetting();
     const activities: Record<string, unknown>[] = [];
@@ -140,8 +143,17 @@ export function sendBotPresence(store: PresenceSettings) {
         // Discord only accepts twitch.tv and youtube.com stream URLs
         activities.push({ name, type, ...(type === 1 && store.activityUrl.trim() ? { url: store.activityUrl.trim() } : {}) });
     }
-    GatewayConnectionStore.getSocket()?.send(3, { status, since: null, activities, afk: false });
+    return { status, since: null, activities, afk: false };
 }
+
+export function sendBotPresence(store: PresenceSettings) {
+    GatewayConnectionStore.getSocket()?.send(3, botPresencePayload(store));
+}
+
+export const getBotIntents = () => botIntents;
+
+// Set at identify, used on READY: the other shards to connect, or null to show one shard
+let pendingShardLogin: ShardLogin | null = null;
 
 let presenceTimer: ReturnType<typeof setTimeout> | undefined;
 /** Waits until typing stops: the gateway rate-limits presence updates. */
@@ -225,6 +237,10 @@ export function handleDispatchPatch(data: any, eventName: string, n: any, receiv
     }
     if (eventName === "READY") {
         self.console.log("[Client]: Ready event", data);
+        // A fresh READY replaces every server in GuildStore, so the other shards identify again
+        if (pendingShardLogin) startExtraShards(pendingShardLogin, 0);
+        resetGuildBurst();
+        if (data.user?.bot) expectGuilds(data.guilds);
         // Experiments
         // ! todo: fix me
         const experiments = Object.entries(ExperimentStore.getRegisteredExperiments())
@@ -352,7 +368,9 @@ export async function doIdentifyFirstPatch(token: string, self: any, handleClose
         handleCloseCallback(true, 4004, botInfo.message);
         return null;
     }
-    const { intents, allShards } = botInfo;
+    const { intents, allShards, gateway } = botInfo;
+    // A new login replaces the old session; its other shards start again on READY
+    stopExtraShards();
     originalSessionStorage.setItem("allShards", botInfo.allShards);
     // Session Storage. sessionStorage is empty after a relaunch, so start on this bot's last shard (#231).
     const shardKey = `BotClient_lastShard_${botInfo.data?.id}`;
@@ -364,7 +382,30 @@ export async function doIdentifyFirstPatch(token: string, self: any, handleClose
     if (parseInt(originalSessionStorage.getItem("currentShard")!) + 1 > allShards) {
         originalSessionStorage.setItem("currentShard", "0");
     }
+    // Without /gateway/bot (request failed) connect anyway, on the client's gateway one identify at a time
+    const allShardsMode = Boolean(self.settings.store.connectAllShards && allShards > 1 && (!gateway || gateway.remaining >= allShards));
+    pendingShardLogin = allShardsMode
+        ? {
+            token,
+            intents,
+            total: allShards,
+            gatewayUrl: gateway?.url ?? window.GLOBAL_ENV.GATEWAY_ENDPOINT,
+            maxConcurrency: gateway?.maxConcurrency ?? 1,
+            presence: () => botPresencePayload(self.settings.store),
+        }
+        : null;
+    // Keep the single-shard choice for when all-shards mode is off again
     void DataStore.set(shardKey, parseInt(originalSessionStorage.getItem("currentShard")!)).catch(() => {});
+    // Shard 0 receives the DMs, so it is the client's own one
+    if (allShardsMode) originalSessionStorage.setItem("currentShard", "0");
+    else if (self.settings.store.connectAllShards && allShards > 1 && gateway) {
+        Toasts.show({
+            message: `Only ${gateway.remaining} gateway logins left today: showing one shard. /switch shard shows the others.`,
+            id: Toasts.genId(),
+            type: Toasts.Type.MESSAGE,
+            options: { duration: 8000 },
+        });
+    }
     // Reset Voice State
     latestGuildIdVoiceConnect = "0";
     // A new session has none of the requested members
@@ -386,7 +427,7 @@ export async function doIdentifyFirstPatch(token: string, self: any, handleClose
             options: missing.length ? { duration: 8000 } : undefined,
         });
         Toasts.show({
-            message: `Shard ID: ${shard} (All: ${botInfo.allShards})`,
+            message: allShardsMode ? `Connecting all ${allShards} shards` : `Shard ID: ${shard} (All: ${botInfo.allShards})`,
             id: Toasts.genId(),
             type: Toasts.Type.SUCCESS,
         });

@@ -11,6 +11,7 @@ Ref: https://github.com/aiko-chan-ai/DiscordBotClient/issues/183
 
 import { ChatBarButton, ChatBarButtonFactory } from "@api/ChatButtons";
 import { ApplicationCommandInputType, ApplicationCommandOptionType, findOption, sendBotMessage } from "@api/Commands";
+import { addServerListElement, removeServerListElement, ServerListRenderPosition } from "@api/ServerList";
 import { definePluginSettings } from "@api/Settings";
 import ErrorBoundary from "@components/ErrorBoundary";
 import { Paragraph } from "@components/Paragraph";
@@ -39,8 +40,6 @@ import {
     PresenceStore,
     React,
     RestAPI,
-    showToast,
-    Toasts,
     UploadAttachmentStore,
     UserGuildSettingsStore,
     UserStore,
@@ -49,22 +48,36 @@ import {
 
 import AuthBoxMultiTokenLogin, { multiTokenState } from "./components/AuthBoxMultiTokenLogin";
 import AuthBoxTokenLogin from "./components/AuthBoxTokenLogin";
+import { channelContextPatch, downloadChannelMedia, guildDownloadPatch } from "./components/ChannelDownload";
+import { mountDownloadsPanel, unmountDownloadsPanel } from "./components/DownloadsPanel";
 import EmbedEditorModal from "./components/EmbedEditor";
+import { openSearchModal, SearchServerListButton } from "./components/SearchModal";
+import { guildContextPatch, PinnedServers, ScrollTopButton, userContextPatch } from "./components/ServerListExtras";
 // Components
 import { IconEmbedSvg } from "./icon.svg";
 import type { EmojiGuildData, Group, List, MemberPatch, OpItem, Ops } from "./typing/index.d.ts";
 import { buildDiscordAPIErrorMessage, originalSessionStorage, RegExToken, shardForGuild } from "./utils/common";
 import db from "./utils/database";
+import { cancelAllDownloads } from "./utils/downloadQueue";
 import { hasEmbedPerms } from "./utils/fakeNitroPlugin";
+import { hookGuildBurst } from "./utils/guildBurst";
+import { hookGuildMarks, unhookGuildMarks } from "./utils/guildMarks";
 import { toWireGuildSettings } from "./utils/guildSettings";
-import { videoAttachments } from "./utils/mediaDownload";
 import { memberDisplayName, sortByDisplayName } from "./utils/memberSort";
 import { doIdentifyFirstPatch, handleClosePatch, handleDispatchPatch, openPrivateChannelPatch, queueBotPresence, requestAllGuildMembers, updateGuildSubscriptionsPatch, voiceStateUpdatePatch } from "./utils/patches";
+import { hookShardEvents, isAllShardsMode } from "./utils/shards";
 import { SnowflakeUtil } from "./utils/SnowflakeUtil";
+import { showToast, Toasts } from "./utils/toast";
 import { PendingReplyStore, uploadFile } from "./utils/voiceMessagePlugin";
 
 const GetToken = findByPropsLazy("getToken", "setToken");
 const LoginToken = findByPropsLazy("loginToken", "login");
+
+function openSearchOnShortcut(event: KeyboardEvent) {
+    if (!event.ctrlKey || !event.shiftKey || event.altKey || event.code !== "KeyF") return;
+    event.preventDefault();
+    openSearchModal();
+}
 
 /**
  * Opens a server by ID, reconnecting to its shard first when it is not loaded (#343).
@@ -76,7 +89,8 @@ async function openGuildById(guildId: string, channelId?: string): Promise<"ok" 
         if (!res?.ok) return "not_member";
         const allShards = parseInt(originalSessionStorage.getItem("allShards") || "1");
         const shardId = String(shardForGuild(guildId, allShards));
-        if (allShards > 1 && originalSessionStorage.getItem("currentShard") !== shardId) {
+        // With every shard connected the server is loading, or the bot left it: wait instead of logging in again
+        if (allShards > 1 && !isAllShardsMode() && originalSessionStorage.getItem("currentShard") !== shardId) {
             originalSessionStorage.setItem("currentShard", shardId);
             await LoginToken.loginToken(GetToken.getToken());
         }
@@ -89,63 +103,6 @@ async function openGuildById(guildId: string, channelId?: string): Promise<"ok" 
     }
     NavigationRouter.transitionToGuild(guildId, channelId);
     return "ok";
-}
-// One video download at a time; running the command again stops it.
-let activeVideoDownload: { stop: boolean } | null = null;
-
-/** Saves every video attachment in a channel, newest first, to a folder the user picks. */
-async function downloadChannelVideos(channel: Channel) {
-    if (activeVideoDownload) {
-        activeVideoDownload.stop = true;
-        return sendBotMessage(channel.id, { content: "⏹️ Stopping the video download after the current file." });
-    }
-    const guild = channel.guild_id ? GuildStore.getGuild(channel.guild_id) : null;
-    const folder = await window.BotClientNative.pickDownloadFolder(
-        guild ? `${guild.name} - ${channel.name}` : channel.name || channel.id,
-    );
-    if (!folder) return;
-    const job = (activeVideoDownload = { stop: false });
-    const count = { saved: 0, skipped: 0, failed: 0, messages: 0 };
-    let error = "";
-    showToast("Downloading videos... Run /download-videos again to stop.", Toasts.Type.MESSAGE);
-    try {
-        for (let before: string | null = null; !job.stop;) {
-            const { body } = await RestAPI.get({
-                url: Constants.Endpoints.MESSAGES(channel.id),
-                query: before ? { limit: 100, before } : { limit: 100 },
-            });
-            if (!Array.isArray(body) || body.length === 0) break;
-            count.messages += body.length;
-            for (const file of body.flatMap(videoAttachments)) {
-                if (job.stop) break;
-                // Downloaded page by page: attachment URLs are signed and expire.
-                await window.BotClientNative.downloadMedia(folder.id, file.url, file.name).then(
-                    (result: "saved" | "skipped") => count[result]++,
-                    (e: unknown) => {
-                        count.failed++;
-                        BotClientLogger.error("Video download failed", file.name, e);
-                    },
-                );
-            }
-            if (body.length < 100) break;
-            before = body[body.length - 1].id;
-        }
-    } catch (e: any) {
-        error = e?.body ? buildDiscordAPIErrorMessage(e.body) : String(e);
-    } finally {
-        activeVideoDownload = null;
-    }
-    const total = count.saved + count.skipped + count.failed;
-    const lines = [
-        `${job.stop ? "⏹️ Stopped." : error ? "❌ Stopped by an error." : "✅ Done."} Saved **${count.saved}** video(s) to \`${folder.path}\` from ${count.messages} message(s).`,
-        count.skipped ? `${count.skipped} were already there.` : "",
-        count.failed ? `${count.failed} failed (see the console).` : "",
-        !total && !error
-            ? "No videos found. Without the Message Content intent, Discord hides attachments from bots."
-            : "",
-        error,
-    ];
-    sendBotMessage(channel.id, { content: lines.filter(Boolean).join("\n") });
 }
 
 const murmurhash = findByPropsLazy("v3", "v2");
@@ -313,7 +270,7 @@ const requestOpenMessageEditorWindow = (
                                     content: `❌ An error occurred during sending message\n${buildDiscordAPIErrorMessage(e.body)}`,
                                 });
                             });
-                    } else if (webMessage.action === "edit") {
+                    } else if (webMessage.action === "edit" && messageId) {
                         RestAPI.patch({
                             url: Constants.Endpoints.MESSAGE(channelId, messageId),
                             body: {
@@ -517,6 +474,12 @@ function persistGuildSettings({ guildId }: { guildId: string | null; }) {
 }
 
 const settings = definePluginSettings({
+    connectAllShards: {
+        description: "Connect every shard at once, so all servers show. Off: one shard at a time (/switch shard)",
+        type: OptionType.BOOLEAN,
+        default: true,
+        restartNeeded: true,
+    },
     showMemberList: {
         description: "Allow fetching member list sidebar",
         type: OptionType.BOOLEAN,
@@ -642,7 +605,16 @@ export default definePlugin({
         },
     ],
     enabledByDefault: true,
-    dependencies: ["UserSettingsAPI"],
+    dependencies: ["UserSettingsAPI", "ServerListAPI"],
+    contextMenus: {
+        "guild-context": (children, props) => {
+            guildContextPatch(children, props);
+            guildDownloadPatch(children, props);
+        },
+        "channel-context": channelContextPatch,
+        "thread-context": channelContextPatch,
+        "user-context": userContextPatch,
+    },
     settings,
     required: true,
     patches: [
@@ -989,7 +961,7 @@ export default definePlugin({
                     match: /(token:\w+)(,capabilities:)/,
                     replace:
                         // large_threshold 250 (the maximum): servers up to 250 members arrive with their offline members too
-                        "$1,intents:botInfo.intents,shard:[parseInt($self.sessionStorage.getItem('currentShard')||0),botInfo.allShards],large_threshold:250$2",
+                        "$1,intents:botInfo.intents,shard:[parseInt($self.sessionStorage.getItem('currentShard')||0),botInfo.allShards]$2",
                 },
                 // QoS Heartbeat: bots only accept a null `qos`, any object closes with 4002
                 {
@@ -1019,8 +991,9 @@ export default definePlugin({
             find: "notificationSettings:{",
             replacement: [
                 {
-                    match: /(notificationSettings:{flags:)([\w.]+)},/,
-                    replace: "$1 0},",
+                    // Bots have no notification_settings; build 698700 added declarativeSettings after flags
+                    match: /(notificationSettings:{flags:)[\w.]+(?=[,}])/,
+                    replace: "$1 0",
                 },
                 {
                     // If user account is already logged in, proceed to log out
@@ -1057,14 +1030,15 @@ export default definePlugin({
             find: "canUseCustomStickersEverywhere:",
             replacement: [
                 {
-                    match: /(?<=canUseCustomStickersEverywhere:function\(\i\)\{)/,
-                    replace: "return false;",
+                    // The export is now a reference to the check; keep it as _can* like FakeNitro does
+                    match: /canUseCustomStickersEverywhere:/,
+                    replace: "$&()=>false,_$&",
                 },
                 {
                     // #386: Nitro is faked, but the API caps bot messages at 2000 chars. With the 4000 limit,
                     // longer edits passed validation, got a 400, and Discord silently threw the edit away.
-                    match: /(?<=canUseIncreasedMessageLength:function\(\i\)\{)/,
-                    replace: "return false;",
+                    match: /canUseIncreasedMessageLength:/,
+                    replace: "$&()=>false,_$&",
                 },
             ],
         },
@@ -1136,11 +1110,11 @@ export default definePlugin({
             find: '"refresh-title-bar-small"',
             replacement: [
                 {
-                    match: /\i===\i\.PlatformTypes\.WINDOWS/g,
+                    match: /\i===\i\.\i\.WINDOWS/g,
                     replace: "true",
                 },
                 {
-                    match: /\i===\i\.PlatformTypes\.WEB/g,
+                    match: /\i===\i\.\i\.WEB/g,
                     replace: "false",
                 },
             ],
@@ -1177,19 +1151,13 @@ export default definePlugin({
             find: ".setDevtoolsCallbacks(",
             replacement: [
                 {
-                    match: /if\(null!=(\i)\)(?=.{0,50}\1\.window\.setDevtoolsCallbacks)/,
-                    replace: "if(true)",
+                    // Skip the whole hide-token-while-devtools-open block (desktop callbacks and the web detector)
+                    match: /if\(null==(\i)\|\|"0\.0\.0"!==\1\.app\.getVersion\(\)\)(?=\{if\(null!=\1\))/,
+                    replace: "if(false)",
                 },
             ],
         },
-        // src > renderer > patches > enableNotificationsByDefault.ts
-        {
-            find: '"NotificationSettingsStore',
-            replacement: {
-                match: /\.isPlatformEmbedded(?=\?\i\.\i\.ALL)/g,
-                replace: "$&||true",
-            },
-        },
+        // enableNotificationsByDefault: Vencord's WebPWA plugin applies the same patch since 1.15.20
         // src > renderer > patches > hideDownloadAppsButton.ts
         {
             find: '"app-download-button"',
@@ -1313,6 +1281,12 @@ export default definePlugin({
                 const subCommand = opts[0];
                 switch (subCommand.name) {
                     case "shard": {
+                        if (isAllShardsMode()) {
+                            sendBotMessage(ctx.channel.id, {
+                                content: "All shards are connected, so every server is already loaded. Turn off **Connect all shards** in the BotClient plugin settings to switch shards.",
+                            });
+                            break;
+                        }
                         const id = findOption<number>(subCommand.options, "id", 0);
                         const allShards = parseInt((originalSessionStorage.getItem("allShards") as string) || "0");
                         if (id < 0 || id + 1 > allShards) {
@@ -1347,10 +1321,16 @@ export default definePlugin({
             },
         },
         {
+            name: "search",
+            description: "Search servers, channels and messages across every server (Ctrl+Shift+F)",
+            inputType: ApplicationCommandInputType.BUILT_IN,
+            execute: () => void openSearchModal(),
+        },
+        {
             name: "download-videos",
             description: "Save every video in this channel to a folder (run again to stop)",
             inputType: ApplicationCommandInputType.BUILT_IN,
-            execute: (_opts, ctx) => void downloadChannelVideos(ctx.channel),
+            execute: (_opts, ctx) => void downloadChannelMedia(ctx.channel, "videos"),
         },
         {
             name: "override",
@@ -1618,8 +1598,23 @@ export default definePlugin({
         );
 
         this.applyGlobalPatches();
+        hookShardEvents();
+        hookGuildBurst();
+        hookGuildMarks();
+        // Rendered in this order under the home button
+        for (const render of [this.renderSearchButton, this.renderScrollTop, this.renderPinned]) addServerListElement(ServerListRenderPosition.Above, render);
+        window.addEventListener("keydown", openSearchOnShortcut);
+        mountDownloadsPanel();
     },
+    renderSearchButton: ErrorBoundary.wrap(SearchServerListButton, { noop: true }),
+    renderScrollTop: ErrorBoundary.wrap(ScrollTopButton, { noop: true }),
+    renderPinned: ErrorBoundary.wrap(PinnedServers, { noop: true }),
     stop() {
+        for (const render of [this.renderSearchButton, this.renderScrollTop, this.renderPinned]) removeServerListElement(ServerListRenderPosition.Above, render);
+        unhookGuildMarks();
+        window.removeEventListener("keydown", openSearchOnShortcut);
+        cancelAllDownloads();
+        unmountDownloadsPanel();
         // Editor window may have been opened without completing the port handshake, leaving a dangling "message" listener and an open port
         if (currentMessageHandler) {
             window.removeEventListener("message", currentMessageHandler);

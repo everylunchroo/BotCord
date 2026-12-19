@@ -56,8 +56,11 @@ Your token only goes to Discord. BotCord's local server listens on 127.0.0.1 and
 - Sort the member list by name, using whatever intents the bot has. With the Server Members intent it lists every member of servers up to 10,000 members
 - Set the bot's status, custom status and activity (Playing, Streaming, Listening to, Watching, Competing in)
 - Search server messages (with the Message Content intent) and browse every archived thread
-- Show every server of a bot in up to 2,500 servers at once. Bigger bots are sharded: `/switch shard <id>` changes shard, `/switch guild <id>` jumps to any server the bot is in
-- Save every video in a channel to a folder with `/download-videos` (run it again to stop; running it later skips files already saved)
+- Show every server the bot is in at once: all shards connect together. `/switch guild <id>` jumps to any server the bot is in
+- Search servers, channels, people and messages across every server, with icons, avatars and image thumbnails: the magnifier above the server list, Ctrl+Shift+F or `/search`
+- Pin servers to the top of the server list and give them colour tags (right-click a server)
+- Hand a server or a person to your own Discord app: **Join on main account** opens a one-use invite there, **Add friend on main account** opens their profile there
+- Save a channel's videos, images or every file to a folder: right-click the channel and choose **Download media**, or right-click a category or server to download all its channels at once. The Downloads panel shows progress, speed and time left for each, with Cancel, Open folder and Retry failed. A later run skips files already saved.
 - Save several bots, each with its own notification settings
 - Use [Vencord](https://github.com/Vendicated/Vencord) plugins and themes, or a local theme file: put a `custom.css` in `%APPDATA%\BotCord` (Windows), `~/Library/Application Support/BotCord` (macOS) or `~/.config/BotCord` (Linux). It may `@import` other local `.css` files or URLs, and Ctrl+R reloads it
 - Set a proxy or DNS over HTTPS (tray icon > Settings)

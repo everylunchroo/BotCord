@@ -1,0 +1,184 @@
+#dbc-downloads-root {
+    --dbc-dl-surface: var(--background-base-low, var(--background-secondary, #2b2d31));
+    --dbc-dl-raised: var(--background-base-lower, var(--background-tertiary, #1e1f22));
+    --dbc-dl-line: var(--border-subtle, rgb(255 255 255 / 8%));
+    --dbc-dl-text: var(--text-default, var(--text-normal, #dbdee1));
+    --dbc-dl-muted: var(--text-muted, #949ba4);
+    --dbc-dl-accent: var(--brand-500, #5865f2);
+    --dbc-dl-good: var(--status-positive, #23a55a);
+    --dbc-dl-bad: var(--status-danger, #f23f43);
+    --dbc-dl-warn: var(--status-warning, #f0b232);
+    --dbc-dl-ease: cubic-bezier(.2, .7, .3, 1);
+}
+
+/* Above the message box's right end, clear of the send and emoji buttons */
+.dbc-dl {
+    position: fixed;
+    right: 16px;
+    bottom: 96px;
+    z-index: 999;
+    display: flex;
+    flex-direction: column;
+    width: min(380px, calc(100vw - 32px));
+    max-height: min(60vh, 520px);
+    border: 1px solid var(--dbc-dl-line);
+    border-radius: 12px;
+    background: var(--dbc-dl-surface);
+    color: var(--dbc-dl-text);
+    box-shadow: 0 12px 32px rgb(0 0 0 / 35%), 0 2px 6px rgb(0 0 0 / 25%);
+    font-size: 13px;
+    overflow: hidden;
+}
+
+.dbc-dl-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px 6px 4px;
+    border-bottom: 1px solid var(--dbc-dl-line);
+}
+
+.dbc-dl-toggle {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.dbc-dl-toggle:hover { background: var(--dbc-dl-raised); }
+.dbc-dl-toggle strong { font-size: 14px; }
+.dbc-dl-toggle span { overflow: hidden; color: var(--dbc-dl-muted); text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.dbc-dl-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 6px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--dbc-dl-accent);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.dbc-dl-link:hover { background: var(--dbc-dl-raised); }
+.dbc-dl-link[data-tone="danger"] { color: var(--dbc-dl-bad); }
+
+.dbc-dl-list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 4px 0;
+    list-style: none;
+    overflow-y: auto;
+}
+
+.dbc-dl-job {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+}
+
+.dbc-dl-job + .dbc-dl-job { border-top: 1px solid var(--dbc-dl-line); }
+
+.dbc-dl-row { display: flex; align-items: flex-start; gap: 8px; }
+.dbc-dl-title { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.dbc-dl-title strong,
+.dbc-dl-title small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbc-dl-title small { color: var(--dbc-dl-muted); font-size: 12px; }
+.dbc-dl-actions { display: flex; gap: 2px; }
+
+.dbc-dl-icon {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--dbc-dl-muted);
+    cursor: pointer;
+    transition: background-color 120ms var(--dbc-dl-ease), color 120ms var(--dbc-dl-ease);
+}
+
+.dbc-dl-icon:hover { background: var(--dbc-dl-raised); color: var(--dbc-dl-text); }
+.dbc-dl-icon[data-tone="danger"]:hover { color: var(--dbc-dl-bad); }
+.dbc-dl-icon:focus-visible,
+.dbc-dl-toggle:focus-visible,
+.dbc-dl-link:focus-visible { outline: 2px solid var(--dbc-dl-accent); outline-offset: 1px; }
+
+.dbc-dl-bar {
+    position: relative;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--dbc-dl-raised);
+    overflow: hidden;
+}
+
+.dbc-dl-bar > span {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--dbc-dl-accent);
+    transform-origin: left;
+    transition: transform 300ms var(--dbc-dl-ease);
+}
+
+/* Still reading the channel: the total isn't known yet, so a sheen runs across the bar */
+.dbc-dl-bar[data-reading]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 40%;
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 22%), transparent);
+    animation: dbc-dl-sheen 1.4s linear infinite;
+}
+
+@keyframes dbc-dl-sheen {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(250%); }
+}
+
+.dbc-dl-job[data-state="done"] .dbc-dl-bar > span { background: var(--dbc-dl-good); }
+.dbc-dl-job[data-state="failed"] .dbc-dl-bar > span { background: var(--dbc-dl-bad); }
+.dbc-dl-job[data-state="cancelled"] .dbc-dl-bar > span { background: var(--dbc-dl-muted); }
+.dbc-dl-bar-thin { height: 3px; margin: 0 12px 8px; }
+
+.dbc-dl-meta {
+    margin: 0;
+    color: var(--dbc-dl-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.dbc-dl-meta b { color: var(--dbc-dl-text); }
+
+.dbc-dl-problem {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    margin: 0;
+    color: var(--dbc-dl-warn);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .dbc-dl-bar > span { transition: none; }
+    .dbc-dl-bar[data-reading]::after { animation: none; }
+}

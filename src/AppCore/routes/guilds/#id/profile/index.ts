@@ -201,8 +201,10 @@ const callbackEditCurrentMember = (
         method: "PATCH",
         body: JSON.stringify(body),
     })
-        .then(r => r.json() as Promise<APIGuildMember>)
-        .then(d => {
+        .then(async r => {
+            const d = (await r.json()) as APIGuildMember;
+            // Pass Discord's error (bio too long, rate limited) through, or the client shows a save that never happened
+            if (!r.ok) return resCallback.status(r.status).send(d);
             return resCallback.send({
                 guild_id: guildId,
                 pronouns: "",

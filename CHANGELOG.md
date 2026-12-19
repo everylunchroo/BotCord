@@ -2,6 +2,39 @@
 
 All notable changes to BotCord (called BotDeck up to 1.0.0) are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+
+- Every server shows at once, however many shards the bot needs: BotCord connects all shards and merges them into one server list. Voice, member lists and presence work in servers on any shard. Turn off **Connect all shards** in the BotClient plugin settings to go back to one shard at a time.
+- A search panel (the magnifier above the server list, Ctrl+Shift+F or `/search`).
+  - **Jump to** finds servers, channels and people by name as you type, with server icons, channel icons and avatars. Fancy-font names match plain letters too. Arrow keys and Enter pick a result.
+  - **Messages** searches this server, servers whose name matches, or all servers. Filters: text, author and mentioned user (username or ID), has (link, embed, file, image, video, sound, sticker, poll), date range and pinned.
+  - Message results show the author's avatar, the server and channel, and image and video thumbnails, including messages bots build with Components V2. They arrive newest first while servers are searched three at a time, and Stop ends the search.
+- **Download media** in a channel's or thread's right-click menu saves its videos, images or every file to a folder you pick. A category's and a server's right-click menus download all their channels at once, a folder per channel. `/download-videos` still works.
+- **Downloads panel**: every download shows a progress bar with files, size, speed and time left, and has Cancel and Open folder. Several channels download at once: three channels are read at a time and up to eight files are saved in parallel, shared fairly between channels. Files start saving while the channel is still being read.
+- Downloads retry network errors and Discord CDN hiccups with backoff, and fetch a fresh link when one has expired. A full disk or a folder that can't be written stops that download with the reason, and **Retry failed** tries the failed files again. Cancelling stops the file in progress and removes its partial file.
+- Pinned servers: right-click a server and choose **Pin server** to keep it at the top of the server list. Pin as many as you like.
+- Tag colours: right-click a server and choose **Tag color** to put a coloured ring on its icon.
+- An up button appears once you scroll far down the server list.
+- **Join on main account** (right-click a server) makes a one-use invite, or uses the server's vanity link, and opens it in your own Discord app.
+- **Add friend on main account** (right-click a person, or Shift+Enter on them in search) opens their profile in your own Discord app, where Add Friend is one click. Their username is copied too, for a Discord app that can't open profile links.
+- Both main-account links go to a running pealzcord when there is one (it leaves `discord://` links to the official app), and otherwise to whichever app opens `discord://` links.
+- Searching a server's bans and the soundboard's default sounds work for bots. Discord refuses both to bots, so BotCord answers them itself.
+
+### Changed
+
+- The shard count follows Discord's recommendation (`/gateway/bot`), so no shard is over the 2,500-server limit.
+- Servers send up to 50 members at login instead of 250, so logging in to thousands of servers moves far less data. The member list still loads members when it opens.
+- BotCord runs Discord's current stable client on Vencord 1.15.22, so Discord themes written for today's class names apply again.
+- Logging in to hundreds of servers no longer freezes the app for seconds at a time: the client holds back redraws while the servers arrive.
+- With several shards, channel-info and soundboard requests go to the shard that holds the server.
+
+### Fixed
+
+- Logging in could fail with close code 4013 ("Invalid intent(s)") when the client's own fast-connect identify raced BotCord's.
+- Saving a server profile showed it as saved even when Discord refused the change (bio too long, rate limited). Discord's error now shows.
+
 ## [1.3.0] - 2026-12-18
 
 ### Added

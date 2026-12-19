@@ -6,14 +6,17 @@ import { app, BrowserWindow, dialog, IpcMainEvent, IpcMainInvokeEvent, shell, We
 import fs from "fs";
 import { ApplicationFlagsBitField, IntentsBitField } from "src/AppUtils/DiscordBitField";
 import { ApexExperiment, GuildExperiment, UserExperiment } from "src/AppUtils/Experiments";
-import { fileInFolder, isAllowedMediaURL, safeFileName } from "src/AppUtils/MediaFiles";
-import { Readable } from "stream";
-import { pipeline } from "stream/promises";
+import { openInMainClient } from "src/AppUtils/MainClient";
+import { fileInFolder, isAllowedMediaURL, safeFileName, streamToFile } from "src/AppUtils/MediaFiles";
 import type { ReadableStream as WebReadableStream } from "stream/web";
 
 import type { DiscordBotClient } from ".";
 import Constants from "./Constants";
 import { IPCEvent } from "./IPCEvents";
+
+// Only what the user's own client opens from a discord:// link: an invite, the DM home or a profile
+const MAX_TRANSFER_ID = 100;
+const MAIN_CLIENT_PATH = /^\/(?:invite\/[A-Za-z0-9-]{1,64}|channels\/@me|users\/\d{17,20})$/;
 
 export function isTrustedAppFrame (event: IpcMainEvent | IpcMainInvokeEvent, contents: WebContents | undefined): boolean {
     if (!contents || event.sender !== contents || event.senderFrame !== contents.mainFrame) return false;
@@ -37,6 +40,35 @@ export function isAllowedPopoutURL (url: string, port: number): boolean {
     } catch {
         return false;
     }
+}
+
+interface GatewayInfo {
+    url: string;
+    shards: number;
+    maxConcurrency: number;
+    remaining: number;
+}
+
+/** GET /gateway/bot: the shard count Discord recommends and how many shards may identify at once. */
+function fetchGatewayInfo (mainApp: DiscordBotClient, token: string): Promise<GatewayInfo | null> {
+    return mainApp.discordSession
+        .fetch("https://discord.com/api/v10/gateway/bot", {
+            headers: { Authorization: `Bot ${token}`, "User-Agent": Constants.UserAgentDiscordBot },
+        })
+        .then(res => (res.ok ? res.json() : null))
+        .then(body => {
+            const url = typeof body?.url === "string" && /^wss:\/\/[\w.-]+\.discord\.gg$/.test(body.url) ? body.url : null;
+            const shards = Number(body?.shards);
+            if (!url || !Number.isInteger(shards) || shards < 1 || shards > 10_000) return null;
+            const limit = body.session_start_limit ?? {};
+            return {
+                url,
+                shards,
+                maxConcurrency: Math.max(1, Number(limit.max_concurrency) || 1),
+                remaining: Math.max(0, Number(limit.remaining) || 0),
+            };
+        })
+        .catch(() => null);
 }
 
 export function setupIPCEvents (mainApp: DiscordBotClient) {
@@ -88,6 +120,7 @@ export function setupIPCEvents (mainApp: DiscordBotClient) {
         if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");
         if (typeof token !== "string" || token.length > 512) throw new Error("Invalid bot token.");
         token = token.replace(/Bot /gi, "").trim();
+        const gatewayInfo = fetchGatewayInfo(mainApp, token);
         return mainApp.discordSession
             .fetch("https://canary.discord.com/api/v9/applications/@me?with_counts=true", {
                 headers: {
@@ -99,7 +132,8 @@ export function setupIPCEvents (mainApp: DiscordBotClient) {
                 if (!res.ok) throw new Error(res.statusText);
                 return res.json() as Promise<APIApplication>;
             })
-            .then(data => {
+            .then(async data => {
+                const gateway = await gatewayInfo;
                 const applicationFlags = new ApplicationFlagsBitField(data.flags);
                 const skipIntents = new Set<GatewayIntentBits>([
                     GatewayIntentBits.GuildPresences,
@@ -154,7 +188,10 @@ export function setupIPCEvents (mainApp: DiscordBotClient) {
                     success: true,
                     data,
                     intents: IntentsBitField.getIntents(...Array.from(skipIntents)),
-                    allShards:
+                    gateway,
+                    // Discord places servers on shards by ID, not evenly: its recommended count keeps every shard under the cap
+                    allShards: Math.max(
+                        gateway?.shards ?? 0,
                         Math.ceil(
                             ((
                                 data as APIApplication & {
@@ -167,6 +204,7 @@ export function setupIPCEvents (mainApp: DiscordBotClient) {
                                 data.approximate_guild_count ??
                                 0) / mainApp.config.config.servers_per_shard,
                         ) || 1,
+                    ),
                 };
             })
             .catch(e => {
@@ -178,40 +216,89 @@ export function setupIPCEvents (mainApp: DiscordBotClient) {
     });
     // The renderer only ever gets an id for a folder the user picked, never a path it can choose.
     const downloadFolders = new Map<string, string>();
-    mainApp.ipcMain.handle(IPCEvent.PickDownloadFolder, async (event, name: unknown) => {
-        if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");
-        const { canceled, filePaths } = await dialog.showOpenDialog(mainApp.appWindow, {
-            title: "Choose where to save the videos",
-            properties: ["openDirectory", "createDirectory"],
-        });
-        if (canceled || !filePaths[0]) return null;
-        const folder = fileInFolder(filePaths[0], safeFileName(name, "BotCord downloads"));
+    // Downloads in flight, by an ID the renderer picks, so Cancel can stop one mid-file
+    const transfers = new Map<string, AbortController>();
+    // Files being written, by path, so only one download writes each file
+    const writing = new Map<string, Promise<unknown>>();
+    let lastDownloadRoot: string | undefined;
+    const makeDownloadFolder = async (parent: string, name: string) => {
+        const folder = fileInFolder(parent, name);
         if (!folder) throw new Error("Invalid folder name.");
         await fs.promises.mkdir(folder, { recursive: true });
         const id = randomUUID();
         downloadFolders.set(id, folder);
         return { id, path: folder };
+    };
+    mainApp.ipcMain.handle(IPCEvent.PickDownloadFolder, async (event, name: unknown) => {
+        if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");
+        const { canceled, filePaths } = await dialog.showOpenDialog(mainApp.appWindow, {
+            title: "Choose where to save the downloads",
+            defaultPath: lastDownloadRoot,
+            properties: ["openDirectory", "createDirectory"],
+        });
+        if (canceled || !filePaths[0]) return null;
+        lastDownloadRoot = filePaths[0];
+        return makeDownloadFolder(filePaths[0], safeFileName(name, "BotCord downloads"));
     });
-    mainApp.ipcMain.handle(IPCEvent.DownloadMedia, async (event, folderId: unknown, url: unknown, name: unknown) => {
+    // A folder per channel inside a folder the user picked, for a category or server download
+    mainApp.ipcMain.handle(IPCEvent.CreateDownloadSubfolder, async (event, parentId: unknown, name: unknown) => {
+        if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");
+        const parent = typeof parentId === "string" ? downloadFolders.get(parentId) : undefined;
+        if (!parent) throw new Error("Unknown download folder.");
+        return makeDownloadFolder(parent, safeFileName(name, "channel"));
+    });
+    mainApp.ipcMain.handle(IPCEvent.OpenDownloadFolder, async (event, folderId: unknown) => {
+        if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");
+        const folder = typeof folderId === "string" ? downloadFolders.get(folderId) : undefined;
+        if (!folder) throw new Error("Unknown download folder.");
+        return shell.openPath(folder);
+    });
+    mainApp.ipcMain.handle(IPCEvent.CancelDownload, (event, transferId: unknown) => {
+        if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");
+        if (typeof transferId === "string") transfers.get(transferId)?.abort();
+        return true;
+    });
+    mainApp.ipcMain.handle(IPCEvent.OpenInMainClient, async (event, path: unknown) => {
+        if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");
+        if (typeof path !== "string" || !MAIN_CLIENT_PATH.test(path)) throw new Error("Invalid main client path.");
+        await openInMainClient(path);
+        return true;
+    });
+    mainApp.ipcMain.handle(IPCEvent.DownloadMedia, async (event, folderId: unknown, url: unknown, name: unknown, transferId: unknown) => {
         if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");
         const folder = typeof folderId === "string" ? downloadFolders.get(folderId) : undefined;
         if (!folder) throw new Error("Unknown download folder.");
         if (!isAllowedMediaURL(url)) throw new Error("Only Discord CDN files can be downloaded.");
         const target = fileInFolder(folder, name);
         if (!target) throw new Error("Invalid file name.");
-        // Existing files are kept, so running the download again resumes it.
-        if (fs.existsSync(target)) return "skipped";
-        const res = await mainApp.discordSession.fetch(url);
-        if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
-        const partial = `${target}.part`;
-        try {
-            await pipeline(Readable.fromWeb(res.body as WebReadableStream), fs.createWriteStream(partial));
-            await fs.promises.rename(partial, target);
-        } catch (error) {
-            await fs.promises.rm(partial, { force: true });
-            throw error;
+        if (typeof transferId !== "string" || transferId.length > MAX_TRANSFER_ID || transfers.has(transferId)) {
+            throw new Error("Invalid transfer ID.");
         }
-        return "saved";
+        // Two downloads into one folder can want the same file: the second waits for the first, then finds it there.
+        while (writing.has(target)) await writing.get(target)!.catch(() => undefined);
+        const work = (async () => {
+            // Existing files are kept, so running the download again resumes it.
+            const existing = await fs.promises.stat(target).catch(() => null);
+            if (existing) return { status: "skipped", bytes: existing.size };
+            const controller = new AbortController();
+            transfers.set(transferId, controller);
+            try {
+                const res = await mainApp.discordSession.fetch(url, { signal: controller.signal });
+                if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+                const bytes = await streamToFile(res.body as WebReadableStream, target, controller.signal, received => {
+                    if (!event.sender.isDestroyed()) event.sender.send(IPCEvent.DownloadProgress, transferId, received);
+                });
+                return { status: "saved", bytes };
+            } finally {
+                transfers.delete(transferId);
+            }
+        })();
+        writing.set(target, work);
+        try {
+            return await work;
+        } finally {
+            if (writing.get(target) === work) writing.delete(target);
+        }
     });
     mainApp.ipcMain.handle(IPCEvent.RequestOpenMessageEditorWindow, event => {
         if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");
