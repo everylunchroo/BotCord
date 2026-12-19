@@ -16,18 +16,16 @@ import {
     NavigationRouter,
     SelectedGuildStore,
     Tooltip,
-    UserStore,
     useEffect,
     useRef,
+    UserStore,
     useState,
     useStateFromStores,
 } from "@webpack/common";
 
 import { getTag, isPinned, setTag, TAG_COLORS, togglePin, useGuildMarks } from "../utils/guildMarks";
 import { addFriendOnMainAccount, joinOnMainAccount } from "../utils/mainAccount";
-
-// First letter of each word, as Discord shows a server without an icon
-const acronym = (name: string) => name.split(/\s+/).map(word => Array.from(word)[0] ?? "").join("").slice(0, 5);
+import { acronym } from "./SearchIcons";
 
 // The up button shows once the list is scrolled further than this
 const SHOW_TOP_AFTER_PX = 600;

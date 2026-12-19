@@ -60,7 +60,7 @@
 .dbc-search-inline { width: auto; flex: 1 1 180px; }
 
 .dbc-search-input:focus-visible,
-.dbc-search-row:focus-visible,
+.dbc-search-hit:focus-visible,
 .dbc-search-chip:focus-visible,
 .dbc-search-tab:focus-visible,
 .dbc-search-go:focus-visible,
@@ -149,12 +149,69 @@
 }
 
 .dbc-search-row {
-    display: flex;
-    width: 100%;
-    align-items: baseline;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr) auto auto;
+    align-items: center;
     gap: 12px;
-    padding: 8px 10px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    color: var(--dbc-text);
+    cursor: pointer;
+}
+
+.dbc-search-row[aria-selected="true"] { background: var(--dbc-surface-strong); box-shadow: inset 2px 0 var(--dbc-accent); }
+.dbc-search-lead { display: grid; place-items: center; width: 32px; height: 32px; color: var(--dbc-muted); }
+.dbc-search-body { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.dbc-search-label { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbc-search-detail { color: var(--dbc-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbc-search-tag { width: 10px; height: 10px; border-radius: 50%; }
+
+.dbc-search-side {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--dbc-muted);
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 120ms var(--dbc-ease), background-color 120ms var(--dbc-ease);
+}
+
+.dbc-search-row:hover .dbc-search-side,
+.dbc-search-row[aria-selected="true"] .dbc-search-side { opacity: 1; }
+.dbc-search-side:hover { background: var(--dbc-accent); color: #fff; }
+
+.dbc-icon { flex: none; object-fit: cover; }
+.dbc-icon-user { border-radius: 50%; }
+.dbc-icon-guild { border-radius: 30%; }
+.dbc-icon-acronym {
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    background: var(--dbc-surface-strong);
+    color: var(--dbc-text);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.dbc-search-channel-lead { position: relative; display: grid; place-items: center; width: 32px; height: 32px; }
+.dbc-search-badge { position: absolute; right: -4px; bottom: -4px; display: flex; padding: 1px; border-radius: 35%; background: var(--modal-background, var(--background-base-low, #313338)); }
+.dbc-search-count { margin-left: auto; }
+.dbc-search-keys { font-size: 12px; }
+
+.dbc-search-hit {
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr);
+    gap: 12px;
+    width: 100%;
+    padding: 10px;
+    border: 0;
+    border-left: 2px solid transparent;
     border-radius: 6px;
     background: none;
     color: var(--dbc-text);
@@ -162,17 +219,44 @@
     cursor: pointer;
 }
 
-.dbc-search-row:hover { background: var(--dbc-surface); }
-.dbc-search-row:active { background: var(--dbc-surface-strong); }
-.dbc-search-label { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dbc-search-detail { flex-shrink: 0; color: var(--dbc-muted); font-size: 12px; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-.dbc-search-hit { flex-direction: column; align-items: stretch; gap: 4px; border-left: 2px solid transparent; }
-.dbc-search-hit:hover { border-left-color: var(--dbc-accent); }
-.dbc-search-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--dbc-muted); }
-.dbc-search-meta strong { color: var(--dbc-text); font-size: 13px; }
+.dbc-search-hit:hover,
+.dbc-search-hit:focus-visible { background: var(--dbc-surface); border-left-color: var(--dbc-accent); }
+.dbc-search-hit:active { background: var(--dbc-surface-strong); }
+.dbc-search-hit-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.dbc-search-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; color: var(--dbc-muted); }
+.dbc-search-meta strong { color: var(--dbc-text); font-size: 14px; }
+.dbc-search-where { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
 .dbc-search-meta time { margin-left: auto; font-variant-numeric: tabular-nums; }
 .dbc-search-text { font-size: 14px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.dbc-thumbs { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.dbc-thumb {
+    position: relative;
+    display: block;
+    width: 80px;
+    height: 60px;
+    overflow: hidden;
+    border-radius: 6px;
+    background: var(--dbc-surface-strong);
+}
+
+.dbc-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.dbc-thumb-play { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; background: rgb(0 0 0 / 30%); }
+
+.dbc-thumb-file {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 4px;
+    box-sizing: border-box;
+    color: var(--dbc-muted);
+    font-size: 10px;
+}
+
+.dbc-thumb-file span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* flex: none, or the server list's flex column squeezes it into an oval.
    Discord centres server icons in a 72px row that overhangs the 64px list, hence the 16px offset. */

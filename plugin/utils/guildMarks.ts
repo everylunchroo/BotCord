@@ -8,7 +8,7 @@
 
 import * as DataStore from "@api/DataStore";
 import { Logger } from "@utils/Logger";
-import { FluxDispatcher, UserStore, useEffect, useState } from "@webpack/common";
+import { FluxDispatcher, useEffect, UserStore, useState } from "@webpack/common";
 
 import { type GuildMarks, sanitizeMarks, tagCss } from "./guildMarkRules";
 

@@ -54,28 +54,124 @@ export function buildSearchQuery(filters: MessageFilters): { query: SearchQuery;
     return { query };
 }
 
+export type NameKind = "guild" | "channel" | "user";
+
 export interface NameEntry {
-    /** Lowercase text the query is matched against */
+    /** Folded text the query must contain: the name plus context such as the server name */
     key: string;
-    kind: "guild" | "channel";
+    /** Folded name alone, for ranking */
+    name: string;
+    kind: NameKind;
     id: string;
     guildId: string;
     label: string;
     detail: string;
 }
 
-/** Entries containing every word of the query, names starting with the query first. */
-export function matchNames(entries: NameEntry[], query: string, limit: number) {
-    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+// Letters Unicode has no compatibility mapping for, but which fancy-font names use a lot
+const SMALL_CAPS: Record<string, string> = {
+    ᴀ: "a", ʙ: "b", ᴄ: "c", ᴅ: "d", ᴇ: "e", ꜰ: "f", ɢ: "g", ʜ: "h", ɪ: "i", ᴊ: "j", ᴋ: "k", ʟ: "l", ᴍ: "m",
+    ɴ: "n", ᴏ: "o", ᴘ: "p", ǫ: "q", ʀ: "r", ꜱ: "s", ᴛ: "t", ᴜ: "u", ᴠ: "v", ᴡ: "w", ʏ: "y", ᴢ: "z",
+};
+const SMALL_CAPS_RE = new RegExp(`[${Object.keys(SMALL_CAPS).join("")}]`, "gu");
+
+/** Plain lowercase words: "𝙿𝚞𝚛𝚙𝚕𝚎 ᴄʜᴀᴏꜱ", "Ｃａｆé" and "cafe" all fold to plain letters, punctuation becomes spaces. */
+export function foldText(text: string) {
+    return text
+        .normalize("NFKD")
+        .replace(/\p{M}+/gu, "")
+        .replace(SMALL_CAPS_RE, c => SMALL_CAPS[c])
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, " ")
+        .trim();
+}
+
+const KIND_ORDER: Record<NameKind, number> = { guild: 0, channel: 1, user: 2 };
+
+/** 0 exact, 1 starts with the query, 2 every word starts a word, 3 contains it; servers before channels before people. */
+function rank(entry: NameEntry, query: string, words: string[]) {
+    const { name } = entry;
+    const fit = name === query ? 0 : name.startsWith(query) ? 1 : words.every(word => ` ${name}`.includes(` ${word}`)) ? 2 : 3;
+    return fit * 3 + KIND_ORDER[entry.kind];
+}
+
+/** Entries containing every word of the query, best match first, shortest name first within a rank. */
+export function matchNames(entries: readonly NameEntry[], query: string, limit: number) {
+    const folded = foldText(query);
+    const words = folded.split(" ").filter(Boolean);
     if (!words.length) return [];
-    const first: NameEntry[] = [];
-    const rest: NameEntry[] = [];
+    const hits: [number, NameEntry][] = [];
     for (const entry of entries) {
-        if (!words.every(word => entry.key.includes(word))) continue;
-        (entry.key.startsWith(words[0]) ? first : rest).push(entry);
-        if (first.length >= limit) break;
+        if (words.every(word => entry.key.includes(word))) hits.push([rank(entry, folded, words), entry]);
     }
-    return [...first, ...rest].slice(0, limit);
+    return hits
+        .sort((a, b) => a[0] - b[0] || a[1].name.length - b[1].name.length)
+        .slice(0, limit)
+        .map(([, entry]) => entry);
+}
+
+export interface PreviewMedia {
+    key: string;
+    /** Media proxy URL, which accepts width and height */
+    url: string;
+    kind: "image" | "video" | "file";
+    name: string;
+}
+
+interface RawMedia {
+    id?: string;
+    url?: string;
+    proxy_url?: string;
+    content_type?: string;
+    filename?: string;
+}
+
+interface RawComponent {
+    type: number;
+    content?: string;
+    components?: RawComponent[];
+    accessory?: RawComponent;
+    items?: { media?: RawMedia; }[];
+    media?: RawMedia;
+    file?: RawMedia;
+}
+
+const TEXT_DISPLAY = 10;
+const CUSTOM_EMOJI = /<a?:(\w+):\d+>/g;
+
+const mediaKind = (type = "") => (type.startsWith("image/") ? "image" : type.startsWith("video/") ? "video" : "file");
+
+function mediaOf(media: RawMedia | undefined, key: string, kind?: PreviewMedia["kind"]): PreviewMedia[] {
+    const url = media?.proxy_url ?? media?.url;
+    return url ? [{ key, url, kind: kind ?? mediaKind(media?.content_type), name: media?.filename ?? url.split("?")[0].split("/").pop() ?? "" }] : [];
+}
+
+/** Text displays and media in a Components V2 tree (containers, sections, galleries, files). */
+function walkComponents(components: RawComponent[], texts: string[], media: PreviewMedia[]) {
+    for (const c of components) {
+        if (c.type === TEXT_DISPLAY && c.content) texts.push(c.content);
+        if (c.media) media.push(...mediaOf(c.media, `c${media.length}`, "image"));
+        if (c.file) media.push(...mediaOf(c.file, `c${media.length}`, "file"));
+        for (const item of c.items ?? []) media.push(...mediaOf(item.media, `c${media.length}`));
+        walkComponents([...(c.components ?? []), ...(c.accessory ? [c.accessory] : [])], texts, media);
+    }
+}
+
+/** What a search hit shows: its text and media, from plain content, attachments, embeds, Components V2 or a forward. */
+export function messagePreview(message: any): { text: string; media: PreviewMedia[]; } {
+    const source = message.content || message.attachments?.length || message.embeds?.length || message.components?.length
+        ? message
+        : message.message_snapshots?.[0]?.message ?? message;
+    const texts: string[] = source.content ? [source.content] : [];
+    const media: PreviewMedia[] = (source.attachments ?? []).flatMap((a: RawMedia, i: number) => mediaOf(a, a.id ?? `a${i}`));
+    (source.embeds ?? []).forEach((e: any, i: number) => {
+        if (!texts.length && (e.title || e.description)) texts.push([e.title, e.description].filter(Boolean).join("\n"));
+        media.push(...mediaOf(e.thumbnail ?? e.image, `e${i}`, e.video ? "video" : "image"));
+    });
+    const componentTexts: string[] = [];
+    walkComponents(source.components ?? [], componentTexts, media);
+    const text = texts.length ? texts.join("\n") : componentTexts.join("\n");
+    return { text: text.replace(CUSTOM_EMOJI, ":$1:"), media };
 }
 
 export interface SearchResponse {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { buildSearchQuery, compareSnowflakes, matchNames, type MessageFilters, type NameEntry, searchGuilds, snowflakeAt } from "../../plugin/utils/search";
+import { buildSearchQuery, compareSnowflakes, foldText, matchNames, messagePreview, type MessageFilters, type NameEntry, searchGuilds, snowflakeAt } from "../../plugin/utils/search";
 
 const NONE: MessageFilters = { content: "", authorId: "", mentions: "", has: [], after: "", before: "", pinned: false };
 
@@ -32,12 +32,22 @@ test("snowflakes compare as numbers", () => {
 });
 
 test("name match: every word, prefix matches first, limited", () => {
-    const entry = (key: string): NameEntry => ({ key, kind: "guild", id: key, guildId: key, label: key, detail: "" });
-    const entries = ["the gaming hub", "gaming lounge", "art club", "gaming"].map(entry);
-    assert.deepEqual(matchNames(entries, "gaming", 10).map(e => e.key), ["gaming lounge", "gaming", "the gaming hub"]);
+    const entry = (key: string): NameEntry => ({ key, name: key, kind: "guild", id: key, guildId: key, label: key, detail: "" });
+    const entries = ["the gaming hub", "gaming lounge", "art club", "gaming", "endgaming"].map(entry);
+    // exact, then prefix, then word start, then anywhere
+    assert.deepEqual(matchNames(entries, "gaming", 10).map(e => e.key), ["gaming", "gaming lounge", "the gaming hub", "endgaming"]);
     assert.deepEqual(matchNames(entries, "Gaming HUB", 10).map(e => e.key), ["the gaming hub"]);
     assert.equal(matchNames(entries, "gaming", 1).length, 1);
     assert.deepEqual(matchNames(entries, "  ", 10), []);
+});
+
+test("name search folds fancy fonts, small caps and accents to plain letters", () => {
+    // ୨ is an Oriya digit, so it stays
+    assert.equal(foldText(". ݁₊ ⊹ . 𝙿𝚞𝚛𝚙𝚕𝚎 𝙲𝚑𝚊𝚘𝚜 ―୨୧⋆"), "purple chaos ୨୧");
+    assert.equal(foldText("୨generalꜱ"), "୨generals");
+    assert.equal(foldText("ᴄʜᴀᴛ-2 Ｃａｆé"), "chat 2 cafe");
+    const fancy: NameEntry = { key: foldText("𝙿𝚞𝚛𝚙𝚕𝚎 𝙲𝚑𝚊𝚘𝚜"), name: foldText("𝙿𝚞𝚛𝚙𝚕𝚎 𝙲𝚑𝚊𝚘𝚜"), kind: "guild", id: "1", guildId: "1", label: "𝙿𝚞𝚛𝚙𝚕𝚎 𝙲𝚑𝚊𝚘𝚜", detail: "" };
+    assert.deepEqual(matchNames([fancy], "purple", 5), [fancy]);
 });
 
 test("guild search: waits out 202 and 429, skips 403, reports progress", async () => {
@@ -100,4 +110,26 @@ test("shards: guild IDs go to the shard Discord puts them on", async () => {
     const owner = (g: string) => (shardForGuild(g, 2) === 0 ? undefined : "other");
     const ids = [(0n << 22n).toString(), (1n << 22n).toString(), (2n << 22n).toString()];
     assert.deepEqual([...groupByShard(ids, owner)], [[undefined, [ids[0], ids[2]]], ["other", [ids[1]]]]);
+});
+
+test("message preview reads Components V2 layouts and forwards, not just content", () => {
+    const v2 = {
+        content: "", attachments: [], embeds: [], components: [{
+            type: 17, components: [
+                { type: 9, components: [{ type: 10, content: "<:shield:123456789012345678> Raid blocked" }], accessory: { type: 11, media: { url: "https://cdn/a.png", proxy_url: "https://media/a.png" } } },
+                { type: 14 },
+                { type: 12, items: [{ media: { proxy_url: "https://media/b.mp4", content_type: "video/mp4" } }] },
+            ],
+        }],
+    };
+    assert.deepEqual(messagePreview(v2), {
+        text: ":shield: Raid blocked",
+        media: [
+            { key: "c0", url: "https://media/a.png", kind: "image", name: "a.png" },
+            { key: "c1", url: "https://media/b.mp4", kind: "video", name: "b.mp4" },
+        ],
+    });
+    const forward = { content: "", message_snapshots: [{ message: { content: "hi", attachments: [{ id: "9", proxy_url: "https://media/c.txt", content_type: "text/plain", filename: "c.txt" }] } }] };
+    assert.deepEqual(messagePreview(forward), { text: "hi", media: [{ key: "9", url: "https://media/c.txt", kind: "file", name: "c.txt" }] });
+    assert.equal(messagePreview({ content: "", embeds: [{ title: "Title", description: "Body" }] }).text, "Title\nBody");
 });
