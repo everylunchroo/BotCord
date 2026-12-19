@@ -196,7 +196,7 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "pealz1",
+        "owner": "everylunchroo",
         "repo": "BotCord"
       }
     ],

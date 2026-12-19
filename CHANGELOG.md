@@ -23,6 +23,7 @@ All notable changes to BotCord (called BotDeck up to 1.0.0) are listed here. Ver
 - Saving the bot's About Me did nothing. It is now saved as the application description, which Discord shows as the bot's About Me.
 - A search whose text contained a blocked route name, such as "notes" or "science", was refused with a fake 403.
 - Close code 4011 (sharding required) now says to lower Servers per shard.
+- Update checks, the tray's GitHub link and the issue links pointed at the suspended pealz1 account. They now use everylunchroo/BotCord.
 
 ## [1.2.0] - 2026-11-05
 

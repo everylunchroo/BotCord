@@ -4,7 +4,7 @@ import { app, nativeImage } from "electron";
 import path from "path";
 import UserPatch from "src/AppUtils/UserPatch";
 
-const GithubUserName = "pealz1";
+const GithubUserName = "everylunchroo";
 const GithubRepoName = "BotCord";
 
 export default class Constants extends null {
