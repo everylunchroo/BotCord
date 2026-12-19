@@ -40,8 +40,6 @@ import {
     PresenceStore,
     React,
     RestAPI,
-    showToast,
-    Toasts,
     UploadAttachmentStore,
     UserGuildSettingsStore,
     UserStore,
@@ -58,12 +56,14 @@ import type { EmojiGuildData, Group, List, MemberPatch, OpItem, Ops } from "./ty
 import { buildDiscordAPIErrorMessage, originalSessionStorage, RegExToken, shardForGuild } from "./utils/common";
 import db from "./utils/database";
 import { hasEmbedPerms } from "./utils/fakeNitroPlugin";
+import { hookGuildBurst } from "./utils/guildBurst";
 import { toWireGuildSettings } from "./utils/guildSettings";
 import { videoAttachments } from "./utils/mediaDownload";
 import { memberDisplayName, sortByDisplayName } from "./utils/memberSort";
 import { doIdentifyFirstPatch, handleClosePatch, handleDispatchPatch, openPrivateChannelPatch, queueBotPresence, requestAllGuildMembers, updateGuildSubscriptionsPatch, voiceStateUpdatePatch } from "./utils/patches";
 import { hookShardEvents, isAllShardsMode } from "./utils/shards";
 import { SnowflakeUtil } from "./utils/SnowflakeUtil";
+import { showToast, Toasts } from "./utils/toast";
 import { PendingReplyStore, uploadFile } from "./utils/voiceMessagePlugin";
 
 const GetToken = findByPropsLazy("getToken", "setToken");
@@ -323,7 +323,7 @@ const requestOpenMessageEditorWindow = (
                                     content: `❌ An error occurred during sending message\n${buildDiscordAPIErrorMessage(e.body)}`,
                                 });
                             });
-                    } else if (webMessage.action === "edit") {
+                    } else if (webMessage.action === "edit" && messageId) {
                         RestAPI.patch({
                             url: Constants.Endpoints.MESSAGE(channelId, messageId),
                             body: {
@@ -1035,8 +1035,9 @@ export default definePlugin({
             find: "notificationSettings:{",
             replacement: [
                 {
-                    match: /(notificationSettings:{flags:)([\w.]+)},/,
-                    replace: "$1 0},",
+                    // Bots have no notification_settings; build 698700 added declarativeSettings after flags
+                    match: /(notificationSettings:{flags:)[\w.]+(?=[,}])/,
+                    replace: "$1 0",
                 },
                 {
                     // If user account is already logged in, proceed to log out
@@ -1073,14 +1074,15 @@ export default definePlugin({
             find: "canUseCustomStickersEverywhere:",
             replacement: [
                 {
-                    match: /(?<=canUseCustomStickersEverywhere:function\(\i\)\{)/,
-                    replace: "return false;",
+                    // The export is now a reference to the check; keep it as _can* like FakeNitro does
+                    match: /canUseCustomStickersEverywhere:/,
+                    replace: "$&()=>false,_$&",
                 },
                 {
                     // #386: Nitro is faked, but the API caps bot messages at 2000 chars. With the 4000 limit,
                     // longer edits passed validation, got a 400, and Discord silently threw the edit away.
-                    match: /(?<=canUseIncreasedMessageLength:function\(\i\)\{)/,
-                    replace: "return false;",
+                    match: /canUseIncreasedMessageLength:/,
+                    replace: "$&()=>false,_$&",
                 },
             ],
         },
@@ -1152,11 +1154,11 @@ export default definePlugin({
             find: '"refresh-title-bar-small"',
             replacement: [
                 {
-                    match: /\i===\i\.PlatformTypes\.WINDOWS/g,
+                    match: /\i===\i\.\i\.WINDOWS/g,
                     replace: "true",
                 },
                 {
-                    match: /\i===\i\.PlatformTypes\.WEB/g,
+                    match: /\i===\i\.\i\.WEB/g,
                     replace: "false",
                 },
             ],
@@ -1193,19 +1195,13 @@ export default definePlugin({
             find: ".setDevtoolsCallbacks(",
             replacement: [
                 {
-                    match: /if\(null!=(\i)\)(?=.{0,50}\1\.window\.setDevtoolsCallbacks)/,
-                    replace: "if(true)",
+                    // Skip the whole hide-token-while-devtools-open block (desktop callbacks and the web detector)
+                    match: /if\(null==(\i)\|\|"0\.0\.0"!==\1\.app\.getVersion\(\)\)(?=\{if\(null!=\1\))/,
+                    replace: "if(false)",
                 },
             ],
         },
-        // src > renderer > patches > enableNotificationsByDefault.ts
-        {
-            find: '"NotificationSettingsStore',
-            replacement: {
-                match: /\.isPlatformEmbedded(?=\?\i\.\i\.ALL)/g,
-                replace: "$&||true",
-            },
-        },
+        // enableNotificationsByDefault: Vencord's WebPWA plugin applies the same patch since 1.15.20
         // src > renderer > patches > hideDownloadAppsButton.ts
         {
             find: '"app-download-button"',
@@ -1647,6 +1643,7 @@ export default definePlugin({
 
         this.applyGlobalPatches();
         hookShardEvents();
+        hookGuildBurst();
         addServerListElement(ServerListRenderPosition.Above, this.renderSearchButton);
         window.addEventListener("keydown", openSearchOnShortcut);
     },

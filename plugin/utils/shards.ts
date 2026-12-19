@@ -8,9 +8,11 @@
 // client's dispatcher, so all servers of a sharded bot show at once.
 
 import { findStoreLazy } from "@webpack";
-import { FluxDispatcher, Toasts, UserStore } from "@webpack/common";
+import { FluxDispatcher, UserStore } from "@webpack/common";
 
 import { groupByShard, shardForGuild } from "./common";
+import { expectGuilds } from "./guildBurst";
+import { Toasts } from "./toast";
 
 interface ClientSocket {
     sessionId: string | null;
@@ -163,6 +165,7 @@ class ShardSocket {
             this.resumeUrl = d.resume_gateway_url;
             this.retries = 0;
             this.ready = true;
+            expectGuilds(d.guilds);
             return this.onReady();
         }
         if (t === "RESUMED") {

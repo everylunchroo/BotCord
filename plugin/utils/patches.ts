@@ -6,10 +6,12 @@
 
 import * as DataStore from "@api/DataStore";
 import { findStoreLazy } from "@webpack";
-import { ChannelStore, Constants, FluxDispatcher, RestAPI, Toasts, UserStore } from "@webpack/common";
+import { ChannelStore, Constants, FluxDispatcher, RestAPI, UserStore } from "@webpack/common";
 
 import { originalSessionStorage } from "./common";
+import { expectGuilds, resetGuildBurst } from "./guildBurst";
 import { type ShardLogin, startExtraShards, stopExtraShards } from "./shards";
+import { Toasts } from "./toast";
 
 // Vencord.Webpack.findByProps('getSocket').getSocket()
 const GatewayConnectionStore: {
@@ -237,6 +239,8 @@ export function handleDispatchPatch(data: any, eventName: string, n: any, receiv
         self.console.log("[Client]: Ready event", data);
         // A fresh READY replaces every server in GuildStore, so the other shards identify again
         if (pendingShardLogin) startExtraShards(pendingShardLogin, 0);
+        resetGuildBurst();
+        if (data.user?.bot) expectGuilds(data.guilds);
         // Experiments
         // ! todo: fix me
         const experiments = Object.entries(ExperimentStore.getRegisteredExperiments())

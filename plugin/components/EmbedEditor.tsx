@@ -7,7 +7,7 @@
 import { Button } from "@components/Button";
 import { Card } from "@components/Card";
 import { Flex } from "@components/Flex";
-import { FormSwitchCompat } from "@components/FormSwitch";
+import { FormSwitch } from "@components/FormSwitch";
 import { Heading } from "@components/Heading";
 import { DeleteIcon } from "@components/Icons";
 import type { RenderModalProps } from "@vencord/discord-types";
@@ -436,13 +436,12 @@ export default function EmbedEditorModal({
                                             <DeleteIcon />
                                         </Button>
                                     </Flex>
-                                    <FormSwitchCompat
+                                    <FormSwitch
+                                        title="Inline"
                                         value={field.inline}
                                         onChange={(v: boolean) => handleFieldChange(index, "inline", v)}
                                         hideBorder
-                                    >
-                                        Inline
-                                    </FormSwitchCompat>
+                                    />
                                 </React.Fragment>
                             ))}
                         </Flex>
@@ -476,14 +475,13 @@ export default function EmbedEditorModal({
                             </div>
                         </Flex>
                         <div style={{ flex: 1, marginRight: 0 }}>
-                            <FormSwitchCompat
+                            <FormSwitch
+                                title="Timestamp"
+                                description="Displays the current time"
                                 value={footerTimestamp}
                                 onChange={setFooterTimestamp}
-                                note="Displays the current time"
                                 hideBorder
-                            >
-                                Timestamp
-                            </FormSwitchCompat>
+                            />
                         </div>
                     </Card>
 

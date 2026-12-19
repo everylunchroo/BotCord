@@ -35,6 +35,13 @@ fetch(URL)
             preserve_newlines: true,
         });
 
+        // Fast connect identifies with the stored token before the client loads, without intents: a bot gets close 4013
+        const fastConnect = /[ \t]*<script[^>]*>(?:(?!<\/script>)[\s\S])*?\[FAST CONNECT\](?:(?!<\/script>)[\s\S])*?<\/script>\r?\n?/;
+        if (fastConnect.test(text)) {
+            text = text.replace(fastConnect, "");
+            console.log("[Discord] Removed fast connect");
+        }
+
         if (PatchMode) {
             console.log("[Discord] Start Patching HTML");
 
