@@ -72,12 +72,12 @@ fs.mkdirSync(output, { recursive: true });
         assert.equal(snapshot.settings.doh_provider, 'off');
         assert.equal(snapshot.settings.auto_check_updates, true);
         assert.equal(snapshot.settings.use_system_proxy, false);
-        const saved = { ...snapshot.settings, guilds_per_shard: 42, settings_theme: 'dark', doh_provider: 'google', auto_check_updates: false, use_system_proxy: true };
+        const saved = { ...snapshot.settings, servers_per_shard: 42, settings_theme: 'dark', doh_provider: 'google', auto_check_updates: false, use_system_proxy: true };
         assert.deepEqual((await evaluate(`window.settingsAPI.save(${JSON.stringify(saved)})`)).settings, saved);
         assert.deepEqual(new GlobalConfig(profile).config, saved);
         check('Typed IPC get/save persists real JSON');
         const disk = fs.readFileSync(config.jsonPath, 'utf8');
-        for (const value of [null, [], {}, { ...saved, guilds_per_shard: 0 }, { ...saved, guilds_per_shard: 1.5 }, { ...saved, cache_assets: 'false' }, { ...saved, settings_theme: 'invalid' }, { ...saved, extra: true }]) {
+        for (const value of [null, [], {}, { ...saved, servers_per_shard: 0 }, { ...saved, servers_per_shard: 1.5 }, { ...saved, servers_per_shard: 2501 }, { ...saved, cache_assets: 'false' }, { ...saved, settings_theme: 'invalid' }, { ...saved, extra: true }]) {
             assert.equal(await evaluate(`window.settingsAPI.save(${JSON.stringify(value)}).then(() => false, () => true)`), true);
             assert.equal(fs.readFileSync(config.jsonPath, 'utf8'), disk);
         }
@@ -116,7 +116,7 @@ fs.mkdirSync(output, { recursive: true });
         current.close();
         await waitFor(() => current.isDestroyed(), 'clean window close');
         await open(new GlobalConfig(profile));
-        assert.equal((await evaluate('window.settingsAPI.get()')).settings.guilds_per_shard, 77);
+        assert.equal((await evaluate('window.settingsAPI.get()')).settings.servers_per_shard, 77);
         check('Clean close/reopen restores saved values');
         await current.loadURL('data:text/html,<h1>Different document</h1>');
         assert.equal(await evaluate('window.settingsAPI.get().then(() => false, () => true)'), true);
@@ -155,7 +155,7 @@ async function uiChecks(config, type, click, evaluate, waitFor, check, getWindow
         await click('Save changes');
         await waitFor(() => evaluate('/EPERM|EISDIR|EACCES/.test(document.body.innerText) && ![...document.querySelectorAll("button")].find(b => b.textContent === "Save changes").disabled'), 'save error shown');
         assert.equal(await evaluate('document.querySelector("input[inputmode=numeric]").value'), '77');
-        assert.equal(config.snapshot().settings.guilds_per_shard, 42);
+        assert.equal(config.snapshot().settings.servers_per_shard, 42);
     } finally {
         fs.rmdirSync(config.jsonPath);
         fs.renameSync(`${config.jsonPath}.backup`, config.jsonPath);
@@ -164,7 +164,7 @@ async function uiChecks(config, type, click, evaluate, waitFor, check, getWindow
     check('Real disk write failure preserves draft and stored settings for retry');
     await click('Save changes');
     await waitFor(() => evaluate('document.body.innerText.includes("Settings saved.")'), 'UI save');
-    assert.equal(JSON.parse(fs.readFileSync(config.jsonPath, 'utf8')).settings.guilds_per_shard, 77);
+    assert.equal(JSON.parse(fs.readFileSync(config.jsonPath, 'utf8')).settings.servers_per_shard, 77);
     check('Actual renderer form saves edited value through preload to disk');
     getWindow().setContentSize(1040, 760);
     await new Promise(resolve => setTimeout(resolve, 120));
@@ -183,7 +183,7 @@ async function uiChecks(config, type, click, evaluate, waitFor, check, getWindow
     check('Single-page search and dropdown theme preview/discard work');
     const beforeReset = fs.readFileSync(config.jsonPath, 'utf8');
     await click('Reset to defaults');
-    await waitFor(() => evaluate('document.querySelector("input[inputmode=numeric]").value === "100"'), 'reset draft');
+    await waitFor(() => evaluate('document.querySelector("input[inputmode=numeric]").value === "2500"'), 'reset draft');
     assert.equal(fs.readFileSync(config.jsonPath, 'utf8'), beforeReset);
     await click('Discard');
     await waitFor(() => evaluate('document.querySelector("input[inputmode=numeric]").value === "77"'), 'discard reset');

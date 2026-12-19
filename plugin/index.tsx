@@ -27,6 +27,7 @@ import {
     DraftStore,
     EmojiStore,
     FluxDispatcher,
+    GuildMemberCountStore,
     GuildMemberStore,
     GuildRoleStore,
     GuildStore,
@@ -56,8 +57,9 @@ import { buildDiscordAPIErrorMessage, originalSessionStorage, RegExToken, shardF
 import db from "./utils/database";
 import { hasEmbedPerms } from "./utils/fakeNitroPlugin";
 import { toWireGuildSettings } from "./utils/guildSettings";
+import { videoAttachments } from "./utils/mediaDownload";
 import { memberDisplayName, sortByDisplayName } from "./utils/memberSort";
-import { doIdentifyFirstPatch, handleClosePatch, handleDispatchPatch, openPrivateChannelPatch, updateGuildSubscriptionsPatch, voiceStateUpdatePatch } from "./utils/patches";
+import { doIdentifyFirstPatch, handleClosePatch, handleDispatchPatch, openPrivateChannelPatch, queueBotPresence, requestAllGuildMembers, updateGuildSubscriptionsPatch, voiceStateUpdatePatch } from "./utils/patches";
 import { SnowflakeUtil } from "./utils/SnowflakeUtil";
 import { PendingReplyStore, uploadFile } from "./utils/voiceMessagePlugin";
 
@@ -88,6 +90,64 @@ async function openGuildById(guildId: string, channelId?: string): Promise<"ok" 
     NavigationRouter.transitionToGuild(guildId, channelId);
     return "ok";
 }
+// One video download at a time; running the command again stops it.
+let activeVideoDownload: { stop: boolean } | null = null;
+
+/** Saves every video attachment in a channel, newest first, to a folder the user picks. */
+async function downloadChannelVideos(channel: Channel) {
+    if (activeVideoDownload) {
+        activeVideoDownload.stop = true;
+        return sendBotMessage(channel.id, { content: "⏹️ Stopping the video download after the current file." });
+    }
+    const guild = channel.guild_id ? GuildStore.getGuild(channel.guild_id) : null;
+    const folder = await window.BotClientNative.pickDownloadFolder(
+        guild ? `${guild.name} - ${channel.name}` : channel.name || channel.id,
+    );
+    if (!folder) return;
+    const job = (activeVideoDownload = { stop: false });
+    const count = { saved: 0, skipped: 0, failed: 0, messages: 0 };
+    let error = "";
+    showToast("Downloading videos... Run /download-videos again to stop.", Toasts.Type.MESSAGE);
+    try {
+        for (let before: string | null = null; !job.stop;) {
+            const { body } = await RestAPI.get({
+                url: Constants.Endpoints.MESSAGES(channel.id),
+                query: before ? { limit: 100, before } : { limit: 100 },
+            });
+            if (!Array.isArray(body) || body.length === 0) break;
+            count.messages += body.length;
+            for (const file of body.flatMap(videoAttachments)) {
+                if (job.stop) break;
+                // Downloaded page by page: attachment URLs are signed and expire.
+                await window.BotClientNative.downloadMedia(folder.id, file.url, file.name).then(
+                    (result: "saved" | "skipped") => count[result]++,
+                    (e: unknown) => {
+                        count.failed++;
+                        BotClientLogger.error("Video download failed", file.name, e);
+                    },
+                );
+            }
+            if (body.length < 100) break;
+            before = body[body.length - 1].id;
+        }
+    } catch (e: any) {
+        error = e?.body ? buildDiscordAPIErrorMessage(e.body) : String(e);
+    } finally {
+        activeVideoDownload = null;
+    }
+    const total = count.saved + count.skipped + count.failed;
+    const lines = [
+        `${job.stop ? "⏹️ Stopped." : error ? "❌ Stopped by an error." : "✅ Done."} Saved **${count.saved}** video(s) to \`${folder.path}\` from ${count.messages} message(s).`,
+        count.skipped ? `${count.skipped} were already there.` : "",
+        count.failed ? `${count.failed} failed (see the console).` : "",
+        !total && !error
+            ? "No videos found. Without the Message Content intent, Discord hides attachments from bots."
+            : "",
+        error,
+    ];
+    sendBotMessage(channel.id, { content: lines.filter(Boolean).join("\n") });
+}
+
 const murmurhash = findByPropsLazy("v3", "v2");
 const GetApplicationId = findByPropsLazy("getToken", "getId", "getSessionId");
 
@@ -500,6 +560,31 @@ const settings = definePluginSettings({
             if (!value) db.clearDMsCache(GetApplicationId.getId());
         },
     },
+    activityType: {
+        description: "Activity shown under the bot's name",
+        type: OptionType.SELECT,
+        options: [
+            { label: "None", value: "-1", default: true },
+            { label: "Playing", value: "0" },
+            { label: "Streaming", value: "1" },
+            { label: "Listening to", value: "2" },
+            { label: "Watching", value: "3" },
+            { label: "Competing in", value: "5" },
+        ],
+        onChange: () => queueBotPresence(settings.store),
+    },
+    activityName: {
+        description: "Activity text, such as the game name",
+        type: OptionType.STRING,
+        default: "",
+        onChange: () => queueBotPresence(settings.store),
+    },
+    activityUrl: {
+        description: "Stream URL for Streaming (twitch.tv or youtube.com)",
+        type: OptionType.STRING,
+        default: "",
+        onChange: () => queueBotPresence(settings.store),
+    },
     overrideVoiceChannelBitrate: {
         description:
             "Enable bitrate override for voice channels you join. Higher bitrate may increase network usage.",
@@ -903,7 +988,8 @@ export default definePlugin({
                 {
                     match: /(token:\w+)(,capabilities:)/,
                     replace:
-                        "$1,intents:botInfo.intents,shard:[parseInt($self.sessionStorage.getItem('currentShard')||0),botInfo.allShards]$2",
+                        // large_threshold 250 (the maximum): servers up to 250 members arrive with their offline members too
+                        "$1,intents:botInfo.intents,shard:[parseInt($self.sessionStorage.getItem('currentShard')||0),botInfo.allShards],large_threshold:250$2",
                 },
                 // QoS Heartbeat: bots only accept a null `qos`, any object closes with 4002
                 {
@@ -1261,6 +1347,12 @@ export default definePlugin({
             },
         },
         {
+            name: "download-videos",
+            description: "Save every video in this channel to a folder (run again to stop)",
+            inputType: ApplicationCommandInputType.BUILT_IN,
+            execute: (_opts, ctx) => void downloadChannelVideos(ctx.channel),
+        },
+        {
             name: "override",
             description: "Override settings",
             inputType: ApplicationCommandInputType.BUILT_IN,
@@ -1356,6 +1448,12 @@ export default definePlugin({
         GUILD_ROLE_CREATE(data) {
             if (data.guildId === getCurrentChannel()?.guild_id) {
                 funcUpdateGuildMembersList?.("GuildRoleCreate", data);
+            }
+        },
+        GUILD_MEMBERS_CHUNK_BATCH({ chunks }: { chunks?: { guildId?: string }[] }) {
+            const guildId = getCurrentChannel()?.guild_id;
+            if (guildId && chunks?.some(c => c.guildId === guildId)) {
+                funcUpdateGuildMembersList?.("GuildMembersChunk");
             }
         },
         GUILD_ROLE_DELETE(data) {
@@ -1499,11 +1597,7 @@ export default definePlugin({
                 return Promise.reject(`${window.BotClientNative.getBotClientName()} cannot join guilds`);
             }
         };
-        // GuildTemplateModule
-        const GuildTemplateModule = findByProps("loadTemplatesForGuild", "resolveGuildTemplate");
-        GuildTemplateModule.loadTemplatesForGuild = function (e) {
-            return Promise.reject(`${window.BotClientNative.getBotClientName()} cannot use Guild Templates`);
-        };
+        // Guild templates are not blocked: bots with Manage Server can list, create, sync and delete them.
     },
     chatBarButton: {
         icon: IconEmbedSvg,
@@ -1709,6 +1803,7 @@ export default definePlugin({
         }
 
         // GuildMembers Patch
+        requestAllGuildMembers(guild.id, GuildMemberCountStore.getMemberCount(guild.id) ?? 0);
         const allMembers = GuildMemberStore.getMembers(guild.id);
         const memberCount = allMembers.length;
         const membersOffline: MemberPatch[] = [];

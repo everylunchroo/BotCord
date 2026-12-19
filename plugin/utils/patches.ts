@@ -98,6 +98,58 @@ export function voiceStateUpdatePatch(data: {
     return data;
 }
 
+const INTENT_GUILD_MEMBERS = 1 << 1;
+const INTENT_GUILD_PRESENCES = 1 << 8;
+// Above this, offline members are not listed anyway (updateGuildMembersList), so loading them all only costs memory.
+const MAX_FULL_MEMBER_REQUEST = 10_000;
+let botIntents = 0;
+const requestedMemberGuilds = new Set<string>();
+
+/**
+ * Asks the gateway once per server and session for every member (op 8), so the member list is not limited to the
+ * members Discord sent at login. Needs the Server Members intent; the client stores the chunks it gets back.
+ */
+export function requestAllGuildMembers(guildId: string, memberCount: number) {
+    if (!(botIntents & INTENT_GUILD_MEMBERS) || memberCount > MAX_FULL_MEMBER_REQUEST) return;
+    if (requestedMemberGuilds.has(guildId)) return;
+    requestedMemberGuilds.add(guildId);
+    GatewayConnectionStore.getSocket()?.send(8, {
+        guild_id: guildId,
+        query: "",
+        limit: 0,
+        presences: !!(botIntents & INTENT_GUILD_PRESENCES),
+    });
+}
+
+export interface PresenceSettings {
+    activityType: string;
+    activityName: string;
+    activityUrl: string;
+}
+
+/** Sends the bot's status, custom status and chosen activity (Playing, Listening to, ...). */
+export function sendBotPresence(store: PresenceSettings) {
+    const status = Vencord.Api.UserSettings.getUserSetting("status", "status")?.getSetting() || "online";
+    const customStatus = Vencord.Api.UserSettings.getUserSetting("status", "customStatus")?.getSetting();
+    const activities: Record<string, unknown>[] = [];
+    // Bots cannot use an emoji in their custom status
+    if (customStatus?.text) activities.push({ name: "Custom Status", type: 4, state: customStatus.text });
+    const type = Number(store.activityType);
+    const name = store.activityName.trim();
+    if (type >= 0 && name) {
+        // Discord only accepts twitch.tv and youtube.com stream URLs
+        activities.push({ name, type, ...(type === 1 && store.activityUrl.trim() ? { url: store.activityUrl.trim() } : {}) });
+    }
+    GatewayConnectionStore.getSocket()?.send(3, { status, since: null, activities, afk: false });
+}
+
+let presenceTimer: ReturnType<typeof setTimeout> | undefined;
+/** Waits until typing stops: the gateway rate-limits presence updates. */
+export function queueBotPresence(store: PresenceSettings) {
+    clearTimeout(presenceTimer);
+    presenceTimer = setTimeout(() => sendBotPresence(store), 1500);
+}
+
 export function handleClosePatch(event: any, closeCode: number, reason: string) {
     if (closeCode === 4013) {
         Toasts.show({
@@ -109,6 +161,14 @@ export function handleClosePatch(event: any, closeCode: number, reason: string) 
     } else if (closeCode === 4014) {
         Toasts.show({
             message: "Login Failure: Disallowed intent(s). Enable them in Developer Portal > Bot > Privileged Gateway Intents",
+            id: Toasts.genId(),
+            type: Toasts.Type.FAILURE,
+        });
+        closeCode = 4004;
+    } else if (closeCode === 4011) {
+        // Discord's server count is approximate, so a bot just under the per-shard cap can still need one more shard.
+        Toasts.show({
+            message: "Login Failure: too many servers for one shard. Lower Servers per shard in BotCord Settings (tray menu)",
             id: Toasts.genId(),
             type: Toasts.Type.FAILURE,
         });
@@ -150,27 +210,14 @@ export function handleDispatchPatch(data: any, eventName: string, n: any, receiv
             self.db.handleOpenPrivateChannel(botId, data.author.id, data.channel_id, data.author);
         }
     }
+    // Since 2025-10 op 8 is rate-limited per server: retry our full member request when Discord allows it.
+    const limitedGuildId = eventName === "RATE_LIMITED" && data?.opcode === 8 ? data.meta?.guild_id : null;
+    if (limitedGuildId && requestedMemberGuilds.delete(limitedGuildId)) {
+        setTimeout(() => requestAllGuildMembers(limitedGuildId, 0), (Number(data.retry_after) || 30) * 1000);
+    }
     if (eventName === "READY_SUPPLEMENTAL") {
         self.console.log("[Client]: Ready Supplemental event", data);
-        // Patch Status
-        const status = Vencord.Api.UserSettings.getUserSetting("status", "status")?.getSetting() || "online";
-        const customStatus = Vencord.Api.UserSettings.getUserSetting("status", "customStatus")?.getSetting();
-        const activities: any[] = [];
-        if (customStatus) {
-            activities.push({
-                "name": "Custom Status",
-                "type": 4,
-                "state": customStatus.text,
-                // Bot cannot use emoji;
-            });
-        }
-        // Set Presence
-        GatewayConnectionStore.getSocket().send(3, {
-            status,
-            since: null,
-            activities,
-            afk: false
-        });
+        sendBotPresence(self.settings.store);
         // Patch fixPreloadedUserSettings
         self.fixPreloadedUserSettings();
         // Application Emojis
@@ -320,6 +367,9 @@ export async function doIdentifyFirstPatch(token: string, self: any, handleClose
     void DataStore.set(shardKey, parseInt(originalSessionStorage.getItem("currentShard")!)).catch(() => {});
     // Reset Voice State
     latestGuildIdVoiceConnect = "0";
+    // A new session has none of the requested members
+    botIntents = intents;
+    requestedMemberGuilds.clear();
     const shard = originalSessionStorage.getItem("currentShard");
     self.console.log(`[Client > Electron] Bot Intents: ${intents} Shard ID: ${shard} (All: ${botInfo.allShards} )`);
     const loginKey = `${botInfo.data?.id}:${shard}`;

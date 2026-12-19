@@ -13,6 +13,8 @@ export const enum IPCEvent {
     GetName = "app:preload:get_name",
     GetExperiment = "app:preload:get_experiment",
     GetDefaultUserPatch = "app:preload:get_default_user_patch",
+    PickDownloadFolder = "app:preload:pick_download_folder",
+    DownloadMedia = "app:preload:download_media",
     // Logging from Main Process
     LogFromMainProcess = "app:main:log",
     // Main > Renderer Events

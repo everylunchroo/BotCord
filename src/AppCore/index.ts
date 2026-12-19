@@ -23,6 +23,7 @@ import path from "path";
 import server, { isLocalServerCertificate } from "./APIServer";
 import GlobalConfig from "./Config";
 import Constants from "./Constants";
+import { applyCustomTheme } from "./CustomTheme";
 import { isAllowedPopoutURL, setupIPCEvents } from "./IPCManager";
 import { MessageEditorWindow } from "./Windows/MessageEditorWindow";
 import { SettingsWindow } from "./Windows/SettingsWindow";
@@ -380,6 +381,8 @@ export class DiscordBotClient extends EventEmitter {
         contents.on("render-process-gone", () => {
             if (this.startupWindow) this.startupWindow.fail("BotCord stopped while starting. Please try again.");
         });
+        // Re-read on every load, so editing custom.css and pressing Ctrl+R applies it.
+        contents.on("dom-ready", () => void applyCustomTheme(contents, this.discordSession, this.logger));
         await this.sessionPatch();
 
         this.logger.info(`Electron UserData: ${app.getPath("userData")}`);
