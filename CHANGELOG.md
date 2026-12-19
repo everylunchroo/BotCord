@@ -15,7 +15,7 @@ All notable changes to BotCord (called BotDeck up to 1.0.0) are listed here. Ver
 - Tag colours: right-click a server and choose **Tag color** to put a coloured ring on its icon.
 - An up button appears once you scroll far down the server list.
 - **Join on main account** (right-click a server) makes a one-use invite, or uses the server's vanity link, and opens it in your own Discord app.
-- **Add friend on main account** (right-click a person, or Shift+Enter on them in search) copies their username and opens your own Discord app's Friends page, so you can paste it into Add Friend.
+- **Add friend on main account** (right-click a person, or Shift+Enter on them in search) opens their profile in your own Discord app, where Add Friend is one click. Their username is copied too, for a Discord app that can't open profile links.
 - Searching a server's bans and the soundboard's default sounds work for bots. Discord refuses both to bots, so BotCord answers them itself.
 
 ### Changed

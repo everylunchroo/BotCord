@@ -55,9 +55,10 @@ export const mainAccountName = (user: User) => (user.discriminator && user.discr
 export async function addFriendOnMainAccount(user: User) {
     const name = mainAccountName(user);
     try {
+        // Copied too, for a client that can't open profile links: Friends, Add Friend, paste
         await copyToClipboard(name);
-        await window.BotClientNative.openInMainClient("/channels/@me");
-        showToast(`Copied ${name}. In your Discord: Friends, Add Friend, paste.`, Toasts.Type.SUCCESS, { duration: 8000 });
+        await window.BotClientNative.openInMainClient(`/users/${user.id}`);
+        showToast(`Opening ${name}'s profile in your Discord. Their username is copied too.`, Toasts.Type.SUCCESS, { duration: 8000 });
     } catch (error) {
         logger.error("Add friend on main account failed", user.id, error);
         showToast(`Couldn't open your Discord: ${errorText(error)}`, Toasts.Type.FAILURE);

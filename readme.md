@@ -59,7 +59,7 @@ Your token only goes to Discord. BotCord's local server listens on 127.0.0.1 and
 - Show every server the bot is in at once: all shards connect together. `/switch guild <id>` jumps to any server the bot is in
 - Search servers, channels, people and messages across every server, with icons, avatars and image thumbnails: the magnifier above the server list, Ctrl+Shift+F or `/search`
 - Pin servers to the top of the server list and give them colour tags (right-click a server)
-- Hand a server or a person to your own Discord app: **Join on main account** opens a one-use invite there, **Add friend on main account** copies their username and opens your Friends page
+- Hand a server or a person to your own Discord app: **Join on main account** opens a one-use invite there, **Add friend on main account** opens their profile there
 - Save every video in a channel to a folder with `/download-videos` (run it again to stop; running it later skips files already saved)
 - Save several bots, each with its own notification settings
 - Use [Vencord](https://github.com/Vendicated/Vencord) plugins and themes, or a local theme file: put a `custom.css` in `%APPDATA%\BotCord` (Windows), `~/Library/Application Support/BotCord` (macOS) or `~/.config/BotCord` (Linux). It may `@import` other local `.css` files or URLs, and Ctrl+R reloads it

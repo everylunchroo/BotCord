@@ -16,7 +16,7 @@ import Constants from "./Constants";
 import { IPCEvent } from "./IPCEvents";
 
 // Only what the user's own client opens from a discord:// link: an invite, or the DM home
-const MAIN_CLIENT_PATH = /^\/(?:invite\/[A-Za-z0-9-]{1,64}|channels\/@me)$/;
+const MAIN_CLIENT_PATH = /^\/(?:invite\/[A-Za-z0-9-]{1,64}|channels\/@me|users\/\d{17,20})$/;
 
 export function isTrustedAppFrame (event: IpcMainEvent | IpcMainInvokeEvent, contents: WebContents | undefined): boolean {
     if (!contents || event.sender !== contents || event.senderFrame !== contents.mainFrame) return false;
