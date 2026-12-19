@@ -48,7 +48,8 @@ import {
 
 import AuthBoxMultiTokenLogin, { multiTokenState } from "./components/AuthBoxMultiTokenLogin";
 import AuthBoxTokenLogin from "./components/AuthBoxTokenLogin";
-import { channelContextPatch, downloadChannelMedia } from "./components/ChannelDownload";
+import { channelContextPatch, downloadChannelMedia, guildDownloadPatch } from "./components/ChannelDownload";
+import { mountDownloadsPanel, unmountDownloadsPanel } from "./components/DownloadsPanel";
 import EmbedEditorModal from "./components/EmbedEditor";
 import { openSearchModal, SearchServerListButton } from "./components/SearchModal";
 import { guildContextPatch, PinnedServers, ScrollTopButton, userContextPatch } from "./components/ServerListExtras";
@@ -57,6 +58,7 @@ import { IconEmbedSvg } from "./icon.svg";
 import type { EmojiGuildData, Group, List, MemberPatch, OpItem, Ops } from "./typing/index.d.ts";
 import { buildDiscordAPIErrorMessage, originalSessionStorage, RegExToken, shardForGuild } from "./utils/common";
 import db from "./utils/database";
+import { cancelAllDownloads } from "./utils/downloadQueue";
 import { hasEmbedPerms } from "./utils/fakeNitroPlugin";
 import { hookGuildBurst } from "./utils/guildBurst";
 import { hookGuildMarks, unhookGuildMarks } from "./utils/guildMarks";
@@ -605,7 +607,10 @@ export default definePlugin({
     enabledByDefault: true,
     dependencies: ["UserSettingsAPI", "ServerListAPI"],
     contextMenus: {
-        "guild-context": guildContextPatch,
+        "guild-context": (children, props) => {
+            guildContextPatch(children, props);
+            guildDownloadPatch(children, props);
+        },
         "channel-context": channelContextPatch,
         "thread-context": channelContextPatch,
         "user-context": userContextPatch,
@@ -1599,6 +1604,7 @@ export default definePlugin({
         // Rendered in this order under the home button
         for (const render of [this.renderSearchButton, this.renderScrollTop, this.renderPinned]) addServerListElement(ServerListRenderPosition.Above, render);
         window.addEventListener("keydown", openSearchOnShortcut);
+        mountDownloadsPanel();
     },
     renderSearchButton: ErrorBoundary.wrap(SearchServerListButton, { noop: true }),
     renderScrollTop: ErrorBoundary.wrap(ScrollTopButton, { noop: true }),
@@ -1607,6 +1613,8 @@ export default definePlugin({
         for (const render of [this.renderSearchButton, this.renderScrollTop, this.renderPinned]) removeServerListElement(ServerListRenderPosition.Above, render);
         unhookGuildMarks();
         window.removeEventListener("keydown", openSearchOnShortcut);
+        cancelAllDownloads();
+        unmountDownloadsPanel();
         // Editor window may have been opened without completing the port handshake, leaving a dangling "message" listener and an open port
         if (currentMessageHandler) {
             window.removeEventListener("message", currentMessageHandler);

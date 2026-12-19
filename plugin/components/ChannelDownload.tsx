@@ -4,93 +4,105 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import { sendBotMessage } from "@api/Commands";
 import type { NavContextMenuPatchCallback } from "@api/ContextMenu";
 import { Logger } from "@utils/Logger";
-import type { Channel } from "@vencord/discord-types";
-import { Constants, GuildStore, Menu, RestAPI } from "@webpack/common";
+import type { Channel, Guild } from "@vencord/discord-types";
+import { ChannelStore, GuildStore, Menu, PermissionsBits, PermissionStore } from "@webpack/common";
 
-import { buildDiscordAPIErrorMessage } from "../utils/common";
-import { mediaAttachments, type MediaKind } from "../utils/mediaDownload";
+import { activeDownloadFor, addDownload } from "../utils/downloadQueue";
+import type { MediaKind } from "../utils/mediaDownload";
 import { showToast, Toasts } from "../utils/toast";
 
 const logger = new Logger("BotClient/Download");
-const PAGE_SIZE = 100;
 const KIND_LABELS: Record<MediaKind, string> = { videos: "Videos", images: "Images", files: "Every file" };
-// Categories, forums, media channels and directories hold no messages of their own
-const NO_MESSAGES = new Set([4, 14, 15, 16]);
+const CATEGORY = 4;
+// Text, voice, announcement and stage channels have messages; categories, forums and media channels don't
+const HAS_MESSAGES = new Set([0, 2, 5, 13]);
+const THREADS = new Set([10, 11, 12]);
+// PermissionsBits is a lazy webpack lookup, so it is only read once the client is up
+const canRead = (channel: Channel) =>
+    !channel.guild_id || PermissionStore.can(PermissionsBits.VIEW_CHANNEL | PermissionsBits.READ_MESSAGE_HISTORY, channel);
+const guildName = (channel: Channel) => (channel.guild_id ? GuildStore.getGuild(channel.guild_id)?.name : undefined);
 
-// One download at a time; starting another stops it.
-let activeDownload: { stop: boolean; } | null = null;
-
-/** Saves the channel's attachments of one kind, newest first, to a folder the user picks; called again, it stops. */
+/** Saves one channel's attachments of a kind to a folder the user picks; progress shows in the Downloads panel. */
 export async function downloadChannelMedia(channel: Channel, kind: MediaKind) {
-    if (activeDownload) {
-        activeDownload.stop = true;
-        return showToast("Stopping the download after the current file.", Toasts.Type.MESSAGE);
-    }
-    const guild = channel.guild_id ? GuildStore.getGuild(channel.guild_id) : null;
-    const folder = await window.BotClientNative.pickDownloadFolder(guild ? `${guild.name} - ${channel.name}` : channel.name || channel.id);
-    if (!folder) return;
-    const job = (activeDownload = { stop: false });
-    const count = { saved: 0, skipped: 0, failed: 0, messages: 0 };
-    let error = "";
-    showToast(`Downloading ${KIND_LABELS[kind].toLowerCase()}. Right-click the channel again to stop.`, Toasts.Type.MESSAGE);
+    if (activeDownloadFor(channel.id, kind)) return showToast(`Already downloading ${KIND_LABELS[kind].toLowerCase()} from #${channel.name}.`);
+    if (!canRead(channel)) return showToast(`The bot can't read the message history of #${channel.name}.`, Toasts.Type.FAILURE);
     try {
-        for (let before: string | null = null; !job.stop;) {
-            const { body } = await RestAPI.get({
-                url: Constants.Endpoints.MESSAGES(channel.id),
-                query: before ? { limit: PAGE_SIZE, before } : { limit: PAGE_SIZE },
-            });
-            if (!Array.isArray(body) || body.length === 0) break;
-            count.messages += body.length;
-            for (const file of body.flatMap(message => mediaAttachments(message, kind))) {
-                if (job.stop) break;
-                // Downloaded page by page: attachment URLs are signed and expire.
-                await window.BotClientNative.downloadMedia(folder.id, file.url, file.name).then(
-                    (result: "saved" | "skipped") => count[result]++,
-                    (e: unknown) => {
-                        count.failed++;
-                        logger.error("Download failed", file.name, e);
-                    },
-                );
-            }
-            if (body.length < PAGE_SIZE) break;
-            before = body[body.length - 1].id;
-        }
-    } catch (e: any) {
-        error = e?.body ? buildDiscordAPIErrorMessage(e.body) : String(e);
-    } finally {
-        activeDownload = null;
+        const server = guildName(channel);
+        const folder = await window.BotClientNative.pickDownloadFolder(server ? `${server} - ${channel.name}` : channel.name || channel.id);
+        if (!folder) return;
+        addDownload({ channelId: channel.id, title: channel.name ? `#${channel.name}` : "Direct messages", subtitle: server ?? "Direct messages", kind, folder });
+    } catch (error) {
+        logger.error("Couldn't start the download", error);
+        showToast(`Couldn't start the download: ${String((error as Error)?.message ?? error)}`, Toasts.Type.FAILURE);
     }
-    report(channel, kind, folder.path, count, job.stop, error);
 }
 
-function report(channel: Channel, kind: MediaKind, path: string, count: Record<"saved" | "skipped" | "failed" | "messages", number>, stopped: boolean, error: string) {
-    const total = count.saved + count.skipped + count.failed;
-    const status = stopped ? "Stopped." : error ? "Stopped by an error." : "Done.";
-    const lines = [
-        `${stopped ? "⏹️" : error ? "❌" : "✅"} ${status} Saved **${count.saved}** file(s) to \`${path}\` from ${count.messages} message(s).`,
-        count.skipped ? `${count.skipped} were already there.` : "",
-        count.failed ? `${count.failed} failed (see the console).` : "",
-        !total && !error ? `No ${KIND_LABELS[kind].toLowerCase()} found. Without the Message Content intent, Discord hides attachments from bots.` : "",
-        error,
-    ];
-    sendBotMessage(channel.id, { content: lines.filter(Boolean).join("\n") });
-    // The channel may not be the one on screen
-    showToast(`${status} Saved ${count.saved} file(s) to ${path}.`, error ? Toasts.Type.FAILURE : Toasts.Type.SUCCESS, { duration: 8000 });
+/** Downloads several channels at once into one folder, a subfolder per channel. */
+async function downloadChannels(channels: Channel[], kind: MediaKind, groupName: string, server: string) {
+    const readable = channels.filter(channel => HAS_MESSAGES.has(channel.type) && canRead(channel));
+    if (!readable.length) return showToast(`The bot can't read any channel in ${groupName}.`, Toasts.Type.FAILURE);
+    try {
+        const parent = await window.BotClientNative.pickDownloadFolder(groupName === server ? server : `${server} - ${groupName}`);
+        if (!parent) return;
+        const used = new Set<string>();
+        let queued = 0;
+        for (const channel of readable.sort((a, b) => a.position - b.position)) {
+            if (activeDownloadFor(channel.id, kind)) continue;
+            // Two channels can share a name; the second gets its ID so their files stay apart
+            const name = used.has(channel.name) ? `${channel.name} (${channel.id})` : channel.name;
+            used.add(channel.name);
+            const folder = await window.BotClientNative.createDownloadSubfolder(parent.id, name);
+            addDownload({ channelId: channel.id, title: `#${channel.name}`, subtitle: server, kind, folder });
+            queued++;
+        }
+        const skipped = channels.length - readable.length;
+        showToast(`Queued ${queued} channel(s)${skipped ? `; skipped ${skipped} the bot can't read or that have no messages` : ""}.`);
+    } catch (error) {
+        logger.error("Couldn't start the downloads", error);
+        showToast(`Couldn't start the downloads: ${String((error as Error)?.message ?? error)}`, Toasts.Type.FAILURE);
+    }
+}
+
+const guildChannels = (guildId: string) => Object.values(ChannelStore.getMutableGuildChannelsForGuild(guildId)) as Channel[];
+
+// A plain function, not a component: Discord's menu only accepts its own items as children
+function kindMenu(id: string, label: string, onPick: (kind: MediaKind) => void) {
+    return (
+        <Menu.MenuItem id={id} label={label}>
+            {(Object.keys(KIND_LABELS) as MediaKind[]).map(kind => (
+                <Menu.MenuItem key={kind} id={`${id}-${kind}`} label={KIND_LABELS[kind]} action={() => onPick(kind)} />
+            ))}
+        </Menu.MenuItem>
+    );
 }
 
 export const channelContextPatch: NavContextMenuPatchCallback = (children, { channel }: { channel?: Channel; }) => {
-    if (!channel || NO_MESSAGES.has(channel.type)) return;
-    const item = activeDownload
-        ? <Menu.MenuItem id="dbc-download-stop" label="Stop download" color="danger" action={() => void downloadChannelMedia(channel, "files")} />
-        : (
-            <Menu.MenuItem id="dbc-download-media" label="Download media">
-                {(Object.keys(KIND_LABELS) as MediaKind[]).map(kind => (
-                    <Menu.MenuItem key={kind} id={`dbc-download-${kind}`} label={KIND_LABELS[kind]} action={() => void downloadChannelMedia(channel, kind)} />
-                ))}
-            </Menu.MenuItem>
+    if (!channel) return;
+    if (channel.type === CATEGORY) {
+        const server = guildName(channel) ?? "Server";
+        const inCategory = () => guildChannels(channel.guild_id).filter(c => c.parent_id === channel.id);
+        children.push(
+            <Menu.MenuGroup>
+                {kindMenu("dbc-download-category", "Download media from category", kind => void downloadChannels(inCategory(), kind, channel.name, server))}
+            </Menu.MenuGroup>,
         );
-    children.push(<Menu.MenuGroup>{item}</Menu.MenuGroup>);
+        return;
+    }
+    if (!HAS_MESSAGES.has(channel.type) && !THREADS.has(channel.type) && !channel.isPrivate()) return;
+    children.push(
+        <Menu.MenuGroup>
+            {kindMenu("dbc-download", "Download media", kind => void downloadChannelMedia(channel, kind))}
+        </Menu.MenuGroup>,
+    );
+};
+
+export const guildDownloadPatch: NavContextMenuPatchCallback = (children, { guild }: { guild?: Guild; }) => {
+    if (!guild) return;
+    children.push(
+        <Menu.MenuGroup>
+            {kindMenu("dbc-download-server", "Download media from server", kind => void downloadChannels(guildChannels(guild.id), kind, guild.name, guild.name))}
+        </Menu.MenuGroup>,
+    );
 };

@@ -8,6 +8,7 @@ interface RawAttachment {
     id: string;
     filename: string;
     url: string;
+    size?: number;
     content_type?: string;
 }
 interface RawMessage {
@@ -37,5 +38,5 @@ export function mediaAttachments(message: RawMessage, kind: MediaKind) {
         ...(message.message_snapshots ?? []).flatMap(s => s.message?.attachments ?? []),
     ];
     // The attachment id keeps same-named files from overwriting each other.
-    return all.filter(KEEP[kind]).map(a => ({ url: a.url, name: `${a.id}-${a.filename}` }));
+    return all.filter(KEEP[kind]).map(a => ({ id: a.id, url: a.url, name: `${a.id}-${a.filename}`, size: a.size ?? 0 }));
 }

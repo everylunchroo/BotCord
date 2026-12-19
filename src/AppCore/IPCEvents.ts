@@ -15,6 +15,10 @@ export const enum IPCEvent {
     GetDefaultUserPatch = "app:preload:get_default_user_patch",
     PickDownloadFolder = "app:preload:pick_download_folder",
     DownloadMedia = "app:preload:download_media",
+    DownloadProgress = "app:preload:download_progress",
+    CancelDownload = "app:preload:cancel_download",
+    CreateDownloadSubfolder = "app:preload:create_download_subfolder",
+    OpenDownloadFolder = "app:preload:open_download_folder",
     OpenInMainClient = "app:preload:open_in_main_client",
     // Logging from Main Process
     LogFromMainProcess = "app:main:log",

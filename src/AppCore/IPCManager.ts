@@ -7,9 +7,7 @@ import fs from "fs";
 import { ApplicationFlagsBitField, IntentsBitField } from "src/AppUtils/DiscordBitField";
 import { ApexExperiment, GuildExperiment, UserExperiment } from "src/AppUtils/Experiments";
 import { openInMainClient } from "src/AppUtils/MainClient";
-import { fileInFolder, isAllowedMediaURL, safeFileName } from "src/AppUtils/MediaFiles";
-import { Readable } from "stream";
-import { pipeline } from "stream/promises";
+import { fileInFolder, isAllowedMediaURL, safeFileName, streamToFile } from "src/AppUtils/MediaFiles";
 import type { ReadableStream as WebReadableStream } from "stream/web";
 
 import type { DiscordBotClient } from ".";
@@ -17,6 +15,7 @@ import Constants from "./Constants";
 import { IPCEvent } from "./IPCEvents";
 
 // Only what the user's own client opens from a discord:// link: an invite, the DM home or a profile
+const MAX_TRANSFER_ID = 100;
 const MAIN_CLIENT_PATH = /^\/(?:invite\/[A-Za-z0-9-]{1,64}|channels\/@me|users\/\d{17,20})$/;
 
 export function isTrustedAppFrame (event: IpcMainEvent | IpcMainInvokeEvent, contents: WebContents | undefined): boolean {
@@ -217,19 +216,45 @@ export function setupIPCEvents (mainApp: DiscordBotClient) {
     });
     // The renderer only ever gets an id for a folder the user picked, never a path it can choose.
     const downloadFolders = new Map<string, string>();
-    mainApp.ipcMain.handle(IPCEvent.PickDownloadFolder, async (event, name: unknown) => {
-        if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");
-        const { canceled, filePaths } = await dialog.showOpenDialog(mainApp.appWindow, {
-            title: "Choose where to save the videos",
-            properties: ["openDirectory", "createDirectory"],
-        });
-        if (canceled || !filePaths[0]) return null;
-        const folder = fileInFolder(filePaths[0], safeFileName(name, "BotCord downloads"));
+    // Downloads in flight, by an ID the renderer picks, so Cancel can stop one mid-file
+    const transfers = new Map<string, AbortController>();
+    let lastDownloadRoot: string | undefined;
+    const makeDownloadFolder = async (parent: string, name: string) => {
+        const folder = fileInFolder(parent, name);
         if (!folder) throw new Error("Invalid folder name.");
         await fs.promises.mkdir(folder, { recursive: true });
         const id = randomUUID();
         downloadFolders.set(id, folder);
         return { id, path: folder };
+    };
+    mainApp.ipcMain.handle(IPCEvent.PickDownloadFolder, async (event, name: unknown) => {
+        if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");
+        const { canceled, filePaths } = await dialog.showOpenDialog(mainApp.appWindow, {
+            title: "Choose where to save the downloads",
+            defaultPath: lastDownloadRoot,
+            properties: ["openDirectory", "createDirectory"],
+        });
+        if (canceled || !filePaths[0]) return null;
+        lastDownloadRoot = filePaths[0];
+        return makeDownloadFolder(filePaths[0], safeFileName(name, "BotCord downloads"));
+    });
+    // A folder per channel inside a folder the user picked, for a category or server download
+    mainApp.ipcMain.handle(IPCEvent.CreateDownloadSubfolder, async (event, parentId: unknown, name: unknown) => {
+        if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");
+        const parent = typeof parentId === "string" ? downloadFolders.get(parentId) : undefined;
+        if (!parent) throw new Error("Unknown download folder.");
+        return makeDownloadFolder(parent, safeFileName(name, "channel"));
+    });
+    mainApp.ipcMain.handle(IPCEvent.OpenDownloadFolder, async (event, folderId: unknown) => {
+        if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");
+        const folder = typeof folderId === "string" ? downloadFolders.get(folderId) : undefined;
+        if (!folder) throw new Error("Unknown download folder.");
+        return shell.openPath(folder);
+    });
+    mainApp.ipcMain.handle(IPCEvent.CancelDownload, (event, transferId: unknown) => {
+        if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");
+        if (typeof transferId === "string") transfers.get(transferId)?.abort();
+        return true;
     });
     mainApp.ipcMain.handle(IPCEvent.OpenInMainClient, async (event, path: unknown) => {
         if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");
@@ -237,26 +262,31 @@ export function setupIPCEvents (mainApp: DiscordBotClient) {
         await openInMainClient(path);
         return true;
     });
-    mainApp.ipcMain.handle(IPCEvent.DownloadMedia, async (event, folderId: unknown, url: unknown, name: unknown) => {
+    mainApp.ipcMain.handle(IPCEvent.DownloadMedia, async (event, folderId: unknown, url: unknown, name: unknown, transferId: unknown) => {
         if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");
         const folder = typeof folderId === "string" ? downloadFolders.get(folderId) : undefined;
         if (!folder) throw new Error("Unknown download folder.");
         if (!isAllowedMediaURL(url)) throw new Error("Only Discord CDN files can be downloaded.");
         const target = fileInFolder(folder, name);
         if (!target) throw new Error("Invalid file name.");
-        // Existing files are kept, so running the download again resumes it.
-        if (fs.existsSync(target)) return "skipped";
-        const res = await mainApp.discordSession.fetch(url);
-        if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
-        const partial = `${target}.part`;
-        try {
-            await pipeline(Readable.fromWeb(res.body as WebReadableStream), fs.createWriteStream(partial));
-            await fs.promises.rename(partial, target);
-        } catch (error) {
-            await fs.promises.rm(partial, { force: true });
-            throw error;
+        if (typeof transferId !== "string" || transferId.length > MAX_TRANSFER_ID || transfers.has(transferId)) {
+            throw new Error("Invalid transfer ID.");
         }
-        return "saved";
+        // Existing files are kept, so running the download again resumes it.
+        const existing = await fs.promises.stat(target).catch(() => null);
+        if (existing) return { status: "skipped", bytes: existing.size };
+        const controller = new AbortController();
+        transfers.set(transferId, controller);
+        try {
+            const res = await mainApp.discordSession.fetch(url, { signal: controller.signal });
+            if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+            const bytes = await streamToFile(res.body as WebReadableStream, target, controller.signal, received => {
+                if (!event.sender.isDestroyed()) event.sender.send(IPCEvent.DownloadProgress, transferId, received);
+            });
+            return { status: "saved", bytes };
+        } finally {
+            transfers.delete(transferId);
+        }
     });
     mainApp.ipcMain.handle(IPCEvent.RequestOpenMessageEditorWindow, event => {
         if (!isTrustedAppFrame(event, mainApp.discordWebContents)) throw new Error("Unauthorized IPC sender.");

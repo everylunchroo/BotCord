@@ -18,6 +18,10 @@ const PATHS = {
     video: "M7 4.5 19 12 7 19.5v-15z",
     file: "M6 3h8l5 5v13H6V3zM14 3v5h5",
     addFriend: "M15 19a6 6 0 0 0-12 0M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M16 11h6",
+    folder: "M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6z",
+    close: "M6 6l12 12M18 6 6 18",
+    retry: "M4 12a8 8 0 0 1 14-5.3M20 4v5h-5M20 12a8 8 0 0 1-14 5.3M4 20v-5h5",
+    download: "M12 4v11M7 10l5 5 5-5M5 20h14",
 } as const;
 
 export type GlyphName = keyof typeof PATHS;
