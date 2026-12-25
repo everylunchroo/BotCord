@@ -100,8 +100,8 @@
   "dependencies": {
     "@sapphire/snowflake": "^3.5.5",
     "dexie": "^4.4.7",
-    "discord-api-types": "^0.38.57",
-    "discord-protos": "^1.2.399",
+    "discord-api-types": "^0.38.64",
+    "discord-protos": "^1.2.454",
     "electron-context-menu": "^5.1.0",
     "electron-log": "^5.4.4",
     "electron-updater": "^6.8.11",
