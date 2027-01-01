@@ -100,17 +100,17 @@
   "dependencies": {
     "@sapphire/snowflake": "^3.5.5",
     "dexie": "^4.4.7",
-    "discord-api-types": "^0.38.57",
-    "discord-protos": "^1.2.399",
+    "discord-api-types": "^0.38.65",
+    "discord-protos": "^1.2.455",
     "electron-context-menu": "^5.1.0",
-    "electron-log": "^5.4.4",
+    "electron-log": "^5.5.0",
     "electron-updater": "^6.8.11",
     "express": "^5.3.0",
     "ini": "^7.0.0",
     "morgan": "^1.12.1",
     "multer": "^2.4.0",
     "murmurhash": "^2.0.1",
-    "probe-image-size": "^7.5.0",
+    "probe-image-size": "^7.6.0",
     "selfsigned": "^2.4.1"
   },
   "build": {
